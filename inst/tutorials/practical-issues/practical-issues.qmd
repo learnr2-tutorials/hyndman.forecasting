@@ -1,0 +1,1379 @@
+---
+title: "Some Practical Forecasting Issues"
+subtitle: "Non-integer weekly cycles, intermittent count series, bounded transformations, forecast combinations, aggregate intervals, backcasting, and outlier interpolation."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 13
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(fpp3)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 13: Some Practical Forecasting Issues](https://otexts.com/fpp3/practical.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn how to model non-integer weekly seasonality, forecast intermittent small-count demand, keep forecast distributions inside domain bounds via monotonic transformations, average multi-model point and simulated interval forecasts, simulate multi-period aggregate totals and reverse-time backcasts, and repair extreme outliers via ARIMA interpolation.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `practical-issues`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Some Practical Forecasting Issues"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named practical-issues. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Some Practical Forecasting Issues\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Operational time series rarely arrive as clean, textbook monthly series on an unbounded continuous scale. Real-world pipelines confront fractional calendar lengths, stretches of zero demand, physical floors and ceilings, shifting historical regimes, and data-entry spikes that must be addressed explicitly so point forecasts and prediction intervals stay trustworthy.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[fpp3](https://cran.r-project.org/package=fpp3)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, fpp3, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fpp3)
+library(scales)
+```
+
+###
+
+Loading **fpp3** attaches **[tsibble](https://tsibble.tidyverts.org/)**, **[feasts](https://feasts.tidyverts.org/)**, **[fable](https://fable.tidyverts.org/)**, and the empirical datasets explored across Chapter 13, including `us_gasoline`, `PBS`, `prices`, `aus_retail`, and `tourism`.
+
+## Weekly Series, Count Data, and Bounded Forecasts
+
+Standard seasonal ETS and seasonal ARIMA formulations expect a modest integer period such as `4` quarters or `12` months, assume continuous unbounded outcomes, and treat historical structure as unchanging. This section tackles fractional weekly cycles in `us_gasoline`, intermittent small-integer prescription counts in `PBS`, and strictly positive or interval-bounded commodity trajectories in `prices`.
+
+### Exercise 1
+
+Add a chunk to `analysis.qmd` that converts `us_gasoline` (weekly US finished motor gasoline product supplied, in millions of barrels per day) to a tibble and summarizes `weeks`, `first_week`, `last_week`, `mean_barrels`, `min_barrels`, and `max_barrels`, along with `weeks_per_year = 365.25 / 7`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-1
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that converts us_gasoline (weekly US finished motor gasoline product supplied, in millions of barrels per day) to a tibble and summarizes weeks, first_week, last_week, mean_barrels, min_barrels, and max_barrels, along with weeks_per_year = 365.25 / 7. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-1-answer
+#| echo: true
+us_gasoline |>
+  as_tibble() |>
+  summarise(
+    weeks = n(),
+    first_week = min(Week),
+    last_week = max(Week),
+    mean_barrels = mean(Barrels),
+    min_barrels = min(Barrels),
+    max_barrels = max(Barrels),
+    weeks_per_year = 365.25 / 7
+  )
+```
+
+###
+
+Spanning `1,355` weeks from `1991 W06` to `2017 W03`, `Barrels` averages `8.55` million barrels per day (ranging from `6.32` to `9.82`), while a solar year averages `52.18` weeks rather than an integer, ruling out standard seasonal ETS and seasonal lag-differencing.
+
+### Exercise 2
+
+Dynamic harmonic regression captures fractional annual cycles with paired sine and cosine waves of frequency $2\pi j t / 52.18$ while turning off seasonal ARIMA differencing (`PDQ` set to zero) and letting non-seasonal ARIMA errors absorb short-run serial correlation. Replace the code in that chunk so that it filters `us_gasoline` to `2010` through `2014` (`260` weeks), fits dynamic harmonic regressions on `Barrels` with `K = 2`, `4`, and `6` Fourier harmonic pairs (`k2`, `k4`, and `k6`), and ranks their residual variance `sigma2` and `AICc` from lowest `AICc` to highest. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-2
+#| echo: false
+learnr2::question(
+  "Dynamic harmonic regression captures fractional annual cycles with paired sine and cosine waves of frequency 2 * pi * j * t / 52.18 while turning off seasonal ARIMA differencing (PDQ set to zero) and letting non-seasonal ARIMA errors absorb short-run serial correlation. Replace the code in that chunk so that it filters us_gasoline to 2010 through 2014 (260 weeks), fits dynamic harmonic regressions on Barrels with K = 2, 4, and 6 Fourier harmonic pairs (k2, k4, and k6), and ranks their residual variance sigma2 and AICc from lowest AICc to highest. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-2-answer
+#| echo: true
+us_gasoline |>
+  filter(year(Week) >= 2010, year(Week) <= 2014) |>
+  model(
+    k2 = ARIMA(Barrels ~ PDQ(0, 0, 0) + fourier(K = 2)),
+    k4 = ARIMA(Barrels ~ PDQ(0, 0, 0) + fourier(K = 4)),
+    k6 = ARIMA(Barrels ~ PDQ(0, 0, 0) + fourier(K = 6))
+  ) |>
+  glance() |>
+  select(.model, sigma2, AICc) |>
+  arrange(AICc)
+```
+
+###
+
+Adding finer annual harmonics lowers `AICc` from `-14.3` at `k2` (`sigma2 = 0.0532`) and `-28.2` at `k4` (`sigma2 = 0.0498`) down to `-32.9` at `k6` (`sigma2 = 0.0480`), using `12` trigonometric coefficients to trace summer driving peaks and winter troughs across the `52.18`-week year.
+
+### Exercise 3
+
+A second strategy for weekly data pairs an STL decomposition with a non-seasonal ETS model on the seasonally adjusted series. Replace the code in that chunk so that it trains both `stl_ets` (STL decomposition of `Barrels` paired with non-seasonal ETS on `season_adjust`) and `dhr_k6` (`K = 6` dynamic harmonic regression) on `2010`–`2014` weekly gasoline data, forecasts the two-year holdout `2015`–`2016` (`104` weeks), and ranks out-of-sample `ME`, `RMSE`, `MAE`, and `MAPE` by `RMSE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-3
+#| echo: false
+learnr2::question(
+  "A second strategy for weekly data pairs an STL decomposition with a non-seasonal ETS model on the seasonally adjusted series. Replace the code in that chunk so that it trains both stl_ets (STL decomposition of Barrels paired with non-seasonal ETS on season_adjust) and dhr_k6 (K = 6 dynamic harmonic regression) on 2010–2014 weekly gasoline data, forecasts the two-year holdout 2015–2016 (104 weeks), and ranks out-of-sample ME, RMSE, MAE, and MAPE by RMSE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-3-answer
+#| echo: true
+gas_eval <- us_gasoline |>
+  filter(year(Week) >= 2010, year(Week) <= 2016)
+gas_train <- gas_eval |>
+  filter(year(Week) <= 2014)
+gas_test <- gas_eval |>
+  filter(year(Week) >= 2015)
+
+gas_train |>
+  model(
+    stl_ets = decomposition_model(
+      STL(Barrels),
+      ETS(season_adjust ~ season("N"))
+    ),
+    dhr_k6 = ARIMA(Barrels ~ PDQ(0, 0, 0) + fourier(K = 6))
+  ) |>
+  forecast(new_data = gas_test) |>
+  accuracy(gas_eval) |>
+  select(.model, ME, RMSE, MAE, MAPE) |>
+  arrange(RMSE)
+```
+
+###
+
+Over the `104`-week holdout, `stl_ets` edges out `dhr_k6` (`RMSE = 0.284` and `MAPE = 2.63%` versus `RMSE = 0.291` and `MAPE = 2.68%`) because STL lets seasonal amplitude evolve over time, whereas dynamic harmonic regression freezes fixed Fourier weights—though harmonic regression becomes indispensable whenever external predictors or moving-holiday indicator variables such as Easter or Lunar New Year must enter daily or weekly models.
+
+### Exercise 4
+
+Very long time series often span structural shifts that rigid historical fits cannot absorb, so discarding early decades can improve near-term forecasts. Replace the code in that chunk so that it fits `stl_ets` on two training windows—the full `1991`–`2014` history (`1,247` weeks) versus the recent `2010`–`2014` window (`260` weeks)—evaluates both on the `2015`–`2016` test window, and compares `training_window`, `ME`, `RMSE`, `MAE`, and `MAPE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-4
+#| echo: false
+learnr2::question(
+  "Very long time series often span structural shifts that rigid historical fits cannot absorb, so discarding early decades can improve near-term forecasts. Replace the code in that chunk so that it fits stl_ets on two training windows—the full 1991–2014 history (1,247 weeks) versus the recent 2010–2014 window (260 weeks)—evaluates both on the 2015–2016 test window, and compares training_window, ME, RMSE, MAE, and MAPE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-4-answer
+#| echo: true
+gas_test <- us_gasoline |>
+  filter(year(Week) %in% 2015:2016)
+
+bind_rows(
+  us_gasoline |>
+    filter(year(Week) <= 2014) |>
+    model(stl_ets = decomposition_model(STL(Barrels), ETS(season_adjust ~ season("N")))) |>
+    forecast(new_data = gas_test) |>
+    accuracy(us_gasoline) |>
+    mutate(training_window = "Full 1991-2014 (1,247 weeks)"),
+  us_gasoline |>
+    filter(year(Week) >= 2010, year(Week) <= 2014) |>
+    model(stl_ets = decomposition_model(STL(Barrels), ETS(season_adjust ~ season("N")))) |>
+    forecast(new_data = gas_test) |>
+    accuracy(us_gasoline) |>
+    mutate(training_window = "Recent 2010-2014 (260 weeks)")
+) |>
+  select(training_window, ME, RMSE, MAE, MAPE)
+```
+
+###
+
+Training on the recent five-year window trims `2015`–`2016` `RMSE` from `0.297` to `0.284` and cuts upward bias (`ME`) nearly fourfold from `0.116` to `0.0332` million barrels per day. At the opposite extreme of very short series under `20` observations, textbook sample-size cutoffs such as $n \ge 30$ have no theoretical basis—minimizing `AICc` naturally favors zero-, one-, or two-parameter specifications aligned with noise and degrees of freedom.
+
+### Exercise 5
+
+Continuous-state models approximate discrete count data well once every period exceeds roughly `100` events, whereas sparse series dominated by `0`, `1`, and `2` call for intermittent-demand methods. Replace the code in that chunk so that it filters `PBS` to `ATC2 == "J06"` (immune sera and immunoglobulins), sums monthly `Scripts`, and summarizes total `months`, `zero_months`, `prop_zero`, `mean_scripts`, and `max_scripts`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-5
+#| echo: false
+learnr2::question(
+  "Continuous-state models approximate discrete count data well once every period exceeds roughly 100 events, whereas sparse series dominated by 0, 1, and 2 call for intermittent-demand methods. Replace the code in that chunk so that it filters PBS to ATC2 == \"J06\" (immune sera and immunoglobulins), sums monthly Scripts, and summarizes total months, zero_months, prop_zero, mean_scripts, and max_scripts. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-5-answer
+#| echo: true
+PBS |>
+  filter(ATC2 == "J06") |>
+  summarise(Scripts = sum(Scripts)) |>
+  as_tibble() |>
+  summarise(
+    months = n(),
+    zero_months = sum(Scripts == 0),
+    prop_zero = mean(Scripts == 0),
+    mean_scripts = mean(Scripts),
+    max_scripts = max(Scripts)
+  )
+```
+
+###
+
+Across `204` monthly observations from July 1991 to June 2008, `"J06"` records zero prescriptions in `90` months (`44.1%` of the sample), averages just `1.62` scripts per month, and never exceeds `14` scripts.
+
+### Exercise 6
+
+John Croston's 1972 intermittent-demand decomposition extracts two auxiliary sequences from a sparse series: positive demand sizes $q_i$ and inter-arrival waiting times $a_i$ measuring how many periods elapsed since the preceding positive sale. Replace the code in that chunk so that it aggregates monthly `"J06"` `Scripts`, numbers consecutive months `period = 1, 2, ...`, keeps positive-demand months (`Scripts > 0`), computes `demand_q = Scripts` and `inter_arrival_a` as the difference in `period` from the previous positive month (using `0` before the first observation), and displays `Month`, `demand_q`, and `inter_arrival_a` for the first `10` positive months. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-6
+#| echo: false
+learnr2::question(
+  "John Croston's 1972 intermittent-demand decomposition extracts two auxiliary sequences from a sparse series: positive demand sizes q_i and inter-arrival waiting times a_i measuring how many periods elapsed since the preceding positive sale. Replace the code in that chunk so that it aggregates monthly \"J06\" Scripts, numbers consecutive months period = 1, 2, ..., keeps positive-demand months (Scripts > 0), computes demand_q = Scripts and inter_arrival_a as the difference in period from the previous positive month (using 0 before the first observation), and displays Month, demand_q, and inter_arrival_a for the first 10 positive months. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-6-answer
+#| echo: true
+PBS |>
+  filter(ATC2 == "J06") |>
+  summarise(Scripts = sum(Scripts)) |>
+  as_tibble() |>
+  mutate(period = row_number()) |>
+  filter(Scripts > 0) |>
+  mutate(
+    demand_q = Scripts,
+    inter_arrival_a = period - lag(period, default = 0)
+  ) |>
+  slice_head(n = 10) |>
+  select(Month, demand_q, inter_arrival_a)
+```
+
+###
+
+After three consecutive single-script months (`1991 Jul` through `1991 Sep`, each with `inter_arrival_a = 1`), zero sales in October and November stretch `1991 Dec` to `inter_arrival_a = 3`, followed by a `3`-script surge in `1992 Jan` (`inter_arrival_a = 1`).
+
+### Exercise 7
+
+Croston's method smooths positive quantities and waiting intervals via two separate simple exponential smoothing recursions and forecasts expected demand per period as the smoothed size forecast divided by the smoothed interval forecast. Replace the code in that chunk so that it fits Croston's method to `"J06"` `Scripts`, prints the estimated initial states and smoothing parameters (`term` and `estimate`), and displays the `6`-month forecast table from `2008 Jul` to `2008 Dec`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-7
+#| echo: false
+learnr2::question(
+  "Croston's method smooths q_i and a_i via separate simple exponential smoothing recursions and forecasts future demand per period as their ratio. Replace the code in that chunk so that it fits Croston's method to \"J06\" Scripts, prints the estimated initial states and smoothing parameters (term and estimate), and displays the 6-month forecast table from 2008 Jul to 2008 Dec. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-7-answer
+#| echo: true
+j06_croston <- PBS |>
+  filter(ATC2 == "J06") |>
+  summarise(Scripts = sum(Scripts)) |>
+  model(croston = CROSTON(Scripts))
+
+tidy(j06_croston)
+forecast(j06_croston, h = 6)
+```
+
+###
+
+Rather than fixing smoothing weights at `0.1` as Croston originally suggested, **fable** estimates `demand_par = 0.709` (`demand_init = 4.17`) and `interval_par = 0.0812` (`interval_init = 3.52`), producing a flat expected rate of `0.974` scripts per month (`Scripts = 0.9735` degenerate point mass) with no prediction intervals because the ratio filter corresponds to no coherent integer-valued probability model.
+
+### Exercise 8
+
+Long-horizon linear trends can push point forecasts and lower prediction bounds into impossible negative territory unless we model on the logarithmic scale. Replace the code in that chunk so that it filters `prices` to non-missing `eggs` observations (`94` years of inflation-adjusted US egg prices per dozen from `1900` to `1993`), fits `unconstrained` additive-error additive-trend non-seasonal ETS on `eggs` alongside `log_positive` on $\log(\text{eggs})$, forecasts `50` years ahead, extracts `95%` prediction bounds, and displays `.model`, `year`, `.mean`, `95%_lower`, and `95%_upper` for `2000`, `2020`, and `2043`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-8
+#| echo: false
+learnr2::question(
+  "Long-horizon linear trends can push point forecasts and lower prediction bounds into impossible negative territory unless we model on the logarithmic scale. Replace the code in that chunk so that it filters prices to non-missing eggs observations (94 years of inflation-adjusted US egg prices per dozen from 1900 to 1993), fits unconstrained additive-error additive-trend non-seasonal ETS on eggs alongside log_positive on log(eggs), forecasts 50 years ahead, extracts 95% prediction bounds, and displays .model, year, .mean, 95%_lower, and 95%_upper for 2000, 2020, and 2043. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-8-answer
+#| echo: true
+egg_prices <- prices |>
+  filter(!is.na(eggs))
+
+egg_prices |>
+  model(
+    unconstrained = ETS(eggs ~ error("A") + trend("A") + season("N")),
+    log_positive = ETS(log(eggs) ~ error("A") + trend("A") + season("N"))
+  ) |>
+  forecast(h = 50) |>
+  hilo(level = 95) |>
+  unpack_hilo(`95%`) |>
+  as_tibble() |>
+  filter(year %in% c(2000, 2020, 2043)) |>
+  select(.model, year, .mean, `95%_lower`, `95%_upper`)
+```
+
+###
+
+Because real egg prices fell from `277` cents in `1900` to `62.3` cents in `1993`, the `unconstrained` linear trend crosses zero to `-11.0` cents by `2020` and `-73.6` cents by `2043` (`95%` lower bound `-382`), whereas `log_positive` keeps point forecasts strictly positive (`58.6`, `47.0`, and `36.1` cents) with positively skewed `95%` intervals (`[6.33, 124]` in `2043`).
+
+### Exercise 9
+
+To confine forecasts strictly inside a finite range $(L, U)$, map $x \in (L, U)$ onto the entire real line via the scaled logit transformation $y = \log((x - L) / (U - x))$ and invert via the logistic map $x = L + (U - L) / (1 + \exp(-y))$. Replace the code in that chunk so that it registers a custom transformation with those forward and inverse formulas, fits an additive-error additive-trend non-seasonal ETS model to `eggs` bounded between `lower = 50` and `upper = 400` cents, forecasts `50` years ahead, and displays `year`, `.mean`, `95%_lower`, and `95%_upper` for `2000`, `2020`, and `2043`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-9
+#| echo: false
+learnr2::question(
+  "To confine forecasts strictly inside a finite range (L, U), map x in (L, U) onto the entire real line via the scaled logit transformation y = log((x - L) / (U - x)) and invert via the logistic map x = L + (U - L) / (1 + exp(-y)). Replace the code in that chunk so that it registers a custom transformation with those forward and inverse formulas, fits an additive-error additive-trend non-seasonal ETS model to eggs bounded between lower = 50 and upper = 400 cents, forecasts 50 years ahead, and displays year, .mean, 95%_lower, and 95%_upper for 2000, 2020, and 2043. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-9-answer
+#| echo: true
+scaled_logit <- new_transformation(
+  transformation = function(x, lower = 0, upper = 1) {
+    log((x - lower) / (upper - x))
+  },
+  inverse = function(x, lower = 0, upper = 1) {
+    (upper - lower) * exp(x) / (1 + exp(x)) + lower
+  }
+)
+
+prices |>
+  filter(!is.na(eggs)) |>
+  model(
+    bounded = ETS(scaled_logit(eggs, lower = 50, upper = 400) ~ error("A") + trend("A") + season("N"))
+  ) |>
+  forecast(h = 50) |>
+  hilo(level = 95) |>
+  unpack_hilo(`95%`) |>
+  as_tibble() |>
+  filter(year %in% c(2000, 2020, 2043)) |>
+  select(year, .mean, `95%_lower`, `95%_upper`)
+```
+
+###
+
+Monotonic transformations preserve exact quantile coverage while **fable** automatically bias-adjusts the back-transformed mean, bending the trajectory smoothly toward the `50`-cent floor (`62.9`, `59.7`, and `55.5` cents) and compressing `95%_lower` tightly above `50` (`51.8`, `50.2`, and `50.0` cents) at the cost of strong right skewness when an artificial floor resists a genuine downward trend.
+
+### Exercise 10
+
+Replace the code in that chunk with an exploratory three-panel faceted plot comparing `50`-year forecasts (`1994`–`2043`) and `95%` prediction ribbons across `Unconstrained`, `Log-positive`, and `Bounded (50-400)` ETS specifications overlaid on the `1900`–`1993` `eggs` history. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with an exploratory three-panel faceted plot comparing 50-year forecasts (1994–2043) and 95% prediction ribbons across Unconstrained, Log-positive, and Bounded (50-400) ETS specifications overlaid on the 1900–1993 eggs history. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-10-answer
+#| echo: true
+#| fig-alt: "Three-panel faceted line and ribbon plot of real US egg prices from 1900 to 1993 followed by 50-year ETS forecasts through 2043 under Bounded (50-400), Log-positive, and Unconstrained specifications. The Unconstrained panel plunges below zero to -74 cents with a 95% lower bound near -382, whereas Log-positive stays above zero and Bounded (50-400) flattens strictly above 50 cents."
+egg_prices <- prices |>
+  filter(!is.na(eggs))
+
+scaled_logit <- new_transformation(
+  transformation = function(x, lower = 0, upper = 1) log((x - lower) / (upper - x)),
+  inverse = function(x, lower = 0, upper = 1) (upper - lower) * exp(x) / (1 + exp(x)) + lower
+)
+
+egg_prices |>
+  model(
+    `Unconstrained` = ETS(eggs ~ error("A") + trend("A") + season("N")),
+    `Log-positive` = ETS(log(eggs) ~ error("A") + trend("A") + season("N")),
+    `Bounded (50-400)` = ETS(scaled_logit(eggs, lower = 50, upper = 400) ~ error("A") + trend("A") + season("N"))
+  ) |>
+  forecast(h = 50) |>
+  hilo(level = 95) |>
+  unpack_hilo(`95%`) |>
+  as_tibble() |>
+  ggplot(aes(x = year)) +
+  geom_ribbon(aes(ymin = `95%_lower`, ymax = `95%_upper`, fill = .model), alpha = 0.25) +
+  geom_line(aes(y = .mean, color = .model), linewidth = 0.8) +
+  geom_line(data = as_tibble(egg_prices), aes(x = year, y = eggs), color = "grey25") +
+  facet_wrap(vars(.model))
+```
+
+###
+
+Putting all three panels on a shared vertical scale makes the contrast unmistakable: symmetric normal bands around a linear drift dive deep below `0` cents, whereas logarithmic and scaled-logit back-transformations compress the lower tail against `0` or `50` cents and stretch the upper tail upward.
+
+### Exercise 11
+
+Polish that three-panel `eggs` comparison into a publication-quality graphic: order the facets from `Unconstrained linear` to `Log-transformed (> 0)` to `Scaled logit (50 to 400)`, draw dashed horizontal reference lines at `0` and `50` cents, layer both `80%` and `95%` prediction ribbons behind the bias-adjusted mean curve and dark-slate historical series, format the y-axis in cents, apply a clean minimal theme without redundant legend clutter, and add an informative title, subtitle citing the `1900`–`1993` slide from `277` to `62.3` cents, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-11
+#| echo: false
+learnr2::question(
+  "Polish that three-panel eggs comparison into a publication-quality graphic: order the facets from Unconstrained linear to Log-transformed (> 0) to Scaled logit (50 to 400), draw dashed horizontal reference lines at 0 and 50 cents, layer both 80% and 95% prediction ribbons behind the bias-adjusted mean curve and dark-slate historical series, format the y-axis in cents, apply a clean minimal theme without redundant legend clutter, and add an informative title, subtitle citing the 1900–1993 slide from 277 to 62.3 cents, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-11-answer
+#| echo: true
+#| fig-alt: "Polished three-panel comparison of 50-year ETS forecasts and 80% and 95% prediction intervals for real US egg prices (1900-1993 history, 1994-2043 forecast) across Unconstrained linear, Log-transformed (> 0), and Scaled logit (50 to 400) specifications, with dashed reference lines at 0 and 50 cents. Unconstrained forecasts cross below 0 cents around 2016 and hit -73.6 cents by 2043, while Log-transformed stays positive down to 36.1 cents and Scaled logit asymptotes just above the 50-cent floor at 55.5 cents."
+egg_prices <- prices |>
+  filter(!is.na(eggs))
+
+scaled_logit <- new_transformation(
+  transformation = function(x, lower = 0, upper = 1) log((x - lower) / (upper - x)),
+  inverse = function(x, lower = 0, upper = 1) (upper - lower) * exp(x) / (1 + exp(x)) + lower
+)
+
+model_levels <- c(
+  "Unconstrained linear",
+  "Log-transformed (> 0)",
+  "Scaled logit (50 to 400)"
+)
+
+egg_prices |>
+  model(
+    `Unconstrained linear` = ETS(eggs ~ error("A") + trend("A") + season("N")),
+    `Log-transformed (> 0)` = ETS(log(eggs) ~ error("A") + trend("A") + season("N")),
+    `Scaled logit (50 to 400)` = ETS(scaled_logit(eggs, lower = 50, upper = 400) ~ error("A") + trend("A") + season("N"))
+  ) |>
+  forecast(h = 50) |>
+  hilo(level = c(80, 95)) |>
+  unpack_hilo(c(`80%`, `95%`)) |>
+  as_tibble() |>
+  mutate(.model = factor(.model, levels = model_levels)) |>
+  ggplot(aes(x = year)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey55", linewidth = 0.4) +
+  geom_hline(yintercept = 50, linetype = "dotted", color = "#D55E00", linewidth = 0.45) +
+  geom_ribbon(aes(ymin = `95%_lower`, ymax = `95%_upper`, fill = .model), alpha = 0.20) +
+  geom_ribbon(aes(ymin = `80%_lower`, ymax = `80%_upper`, fill = .model), alpha = 0.32) +
+  geom_line(data = as_tibble(egg_prices), aes(x = year, y = eggs), color = "#1f2937", linewidth = 0.65) +
+  geom_line(aes(y = .mean, color = .model), linewidth = 0.9) +
+  facet_wrap(vars(.model), nrow = 1) +
+  scale_color_manual(values = c("#C0392B", "#0072B2", "#009E73")) +
+  scale_fill_manual(values = c("#C0392B", "#0072B2", "#009E73")) +
+  scale_y_continuous(labels = label_number(suffix = "c")) +
+  theme_minimal() +
+  theme(legend.position = "none") +
+  labs(
+    title = "Monotonic Transformations Keep Long-Horizon Forecasts Inside Valid Bounds",
+    subtitle = "50-year ETS projections (80% and 95% intervals) after real US dozen-egg prices fell from 277c (1900) to 62.3c (1993)",
+    x = "Year",
+    y = "Inflation-Adjusted Price per Dozen (US Cents)",
+    caption = "Source: fpp3::prices (1900-1993) | Dashed line = 0c positivity floor, dotted line = 50c scaled-logit lower bound"
+  )
+```
+
+###
+
+Domain constraints should reflect genuine physical or institutional limits: enforcing positivity at `0` cents prevents nonsensical negative prices, whereas imposing an arbitrary `50`-cent floor manufactures extreme upward skewness because historical efficiency gains were already pushing prices toward `50` cents by `1993`.
+
+### Exercise 12
+
+Commit and push `analysis.qmd` to GitHub with a clear message such as:
+
+```default
+Complete weekly, count, and bounded forecast analysis
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: weekly-series-count-data-and-bounded-forecasts-12
+#| echo: false
+learnr2::question(
+  "Commit and push analysis.qmd to GitHub with a clear message such as: Complete weekly, count, and bounded forecast analysis In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+a4c91e2 Complete weekly, count, and bounded forecast analysis
+7b12d08 Load tidyverse, fpp3, and scales in analysis.qmd
+1e83f41 Initial commit with analysis.qmd and .gitignore
+```
+
+###
+
+Saving each finished section to version control creates a clean, auditable checkpoint before building out your multi-model combination and data-cleaning pipeline.
+
+## Forecast Combinations, Aggregates, and Messy Data
+
+Since John Bates and Clive Granger's landmark 1969 study, empirical forecasting research has shown that averaging distinct model families routinely beats or nearly matches the best individual specification while guarding against catastrophic model misspecification. This section builds point and simulated sample-path combinations, multi-month cumulative intervals, and reverse-time backcasts on `aus_retail` takeaway turnover, then diagnoses and repairs an extreme outlier in `tourism`.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that filters `aus_retail` to rows where `Industry` contains `"Takeaway"`, sums monthly `Turnover` (in million AUD) across Australian states and territories, labels `1982`–`2013` as `"Train (1982-2013)"` and `2014`–`2018` as `"Test (2014-2018)"`, and summarizes `months`, `min_turnover`, and `max_turnover` for each split. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that filters aus_retail to rows where Industry contains \"Takeaway\", sums monthly Turnover (in million AUD) across Australian states and territories, labels 1982–2013 as \"Train (1982-2013)\" and 2014–2018 as \"Test (2014-2018)\", and summarizes months, min_turnover, and max_turnover for each split. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-1-answer
+#| echo: true
+aus_retail |>
+  filter(str_detect(Industry, "Takeaway")) |>
+  summarise(Turnover = sum(Turnover)) |>
+  as_tibble() |>
+  mutate(
+    split = if_else(year(Month) <= 2013, "Train (1982-2013)", "Test (2014-2018)")
+  ) |>
+  summarise(
+    months = n(),
+    min_turnover = min(Turnover),
+    max_turnover = max(Turnover),
+    .by = split
+  )
+```
+
+###
+
+National takeaway food expenditure grows nearly tenfold across the `381`-month training period from `186` million AUD (`1982 Apr`) to `1,389` million AUD, and climbs further across the `60`-month holdout (`2014 Jan`–`2018 Dec`) between `1,112` and `1,758` million AUD.
+
+### Exercise 2
+
+Replace the code in that chunk so that it fits three diverse models on the `1982`–`2013` training set—`ets` (automatic ETS on `Turnover`), `stlf` (STL decomposition on $\log(\text{Turnover})$ with unchanging seasonal window paired with non-seasonal ETS on `season_adjust`), and `arima` ($\text{ARIMA}(1,1,0)(2,1,2)_{12}$ on $\log(\text{Turnover})$)—adds an equal-weight `combination` model averaging all three, forecasts `5` years (`60` months) ahead, and ranks holdout `ME`, `RMSE`, `MAE`, and `MAPE` by `RMSE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits three diverse models on the 1982–2013 training set—ets (automatic ETS on Turnover), stlf (STL decomposition on log(Turnover) with unchanging seasonal window paired with non-seasonal ETS on season_adjust), and arima (ARIMA(1,1,0)(2,1,2)[12] on log(Turnover))—adds an equal-weight combination model averaging all three, forecasts 5 years (60 months) ahead, and ranks holdout ME, RMSE, MAE, and MAPE by RMSE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-2-answer
+#| echo: true
+auscafe <- aus_retail |>
+  filter(str_detect(Industry, "Takeaway")) |>
+  summarise(Turnover = sum(Turnover))
+
+cafe_train <- auscafe |>
+  filter(year(Month) <= 2013)
+
+cafe_fit <- cafe_train |>
+  model(
+    ets = ETS(Turnover),
+    stlf = decomposition_model(
+      STL(log(Turnover) ~ season(window = Inf)),
+      ETS(season_adjust ~ season("N"))
+    ),
+    arima = ARIMA(log(Turnover) ~ pdq(1, 1, 0) + PDQ(2, 1, 2))
+  ) |>
+  mutate(combination = mean(ets, stlf, arima))
+
+cafe_fit |>
+  forecast(h = "5 years") |>
+  accuracy(auscafe) |>
+  select(.model, ME, RMSE, MAE, MAPE) |>
+  arrange(RMSE)
+```
+
+###
+
+Simple equal-weight averaging wins outright across every metric (`RMSE = 41.0`, `MAE = 31.8`, `MAPE = 2.19%`), because positive bias in `ets` (`ME = +86.5`, `RMSE = 122.`) partially cancels mild downward bias in `arima` (`ME = -25.4`, `RMSE = 46.2`) and `stlf` (`ME = -36.9`, `RMSE = 64.1`), cutting `ME` to just `8.09` million AUD.
+
+### Exercise 3
+
+Because `ets` produces untransformed Gaussian distributions while `stlf` and `arima` produce log-normal distributions, analytical combination formulas emit point means only, whereas simulating future sample paths builds empirical prediction intervals for every model. Replace the code in that chunk so that, with random seed `1`, it simulates `250` future `5`-year sample paths from all four models in `cafe_fit`, computes empirical `95%` bounds (`2.5%` and `97.5%` quantiles of `.sim`) per `Month` and `.model`, joins actual `auscafe` `Turnover`, evaluates `95%` empirical coverage, `mean_width`, and `mean_winkler` ($\text{width} + \frac{2}{0.05}\max(\text{lower} - y, 0) + \frac{2}{0.05}\max(y - \text{upper}, 0)$), and sorts from lowest `mean_winkler` to highest. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-3
+#| echo: false
+learnr2::question(
+  "Because ets produces untransformed Gaussian distributions while stlf and arima produce log-normal distributions, analytical combination formulas emit point means only, whereas simulating future sample paths builds empirical prediction intervals for every model. Replace the code in that chunk so that, with random seed 1, it simulates 250 future 5-year sample paths from all four models in cafe_fit, computes empirical 95% bounds (2.5% and 97.5% quantiles of .sim) per Month and .model, joins actual auscafe Turnover, evaluates 95% empirical coverage, mean_width, and mean_winkler, and sorts from lowest mean_winkler to highest. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-3-answer
+#| echo: true
+set.seed(1)
+
+auscafe <- aus_retail |>
+  filter(str_detect(Industry, "Takeaway")) |>
+  summarise(Turnover = sum(Turnover))
+
+auscafe |>
+  filter(year(Month) <= 2013) |>
+  model(
+    ets = ETS(Turnover),
+    stlf = decomposition_model(
+      STL(log(Turnover) ~ season(window = Inf)),
+      ETS(season_adjust ~ season("N"))
+    ),
+    arima = ARIMA(log(Turnover) ~ pdq(1, 1, 0) + PDQ(2, 1, 2))
+  ) |>
+  mutate(combination = mean(ets, stlf, arima)) |>
+  generate(h = "5 years", times = 250) |>
+  as_tibble() |>
+  summarise(
+    lower = quantile(.sim, 0.025),
+    upper = quantile(.sim, 0.975),
+    .by = c(Month, .model)
+  ) |>
+  left_join(as_tibble(auscafe), by = "Month") |>
+  mutate(
+    winkler = (upper - lower) +
+      (2 / 0.05) * pmax(lower - Turnover, 0) +
+      (2 / 0.05) * pmax(Turnover - upper, 0),
+    covered = Turnover >= lower & Turnover <= upper
+  ) |>
+  summarise(
+    coverage_95 = mean(covered),
+    mean_width = mean(upper - lower),
+    mean_winkler = mean(winkler),
+    .by = .model
+  ) |>
+  arrange(mean_winkler)
+```
+
+###
+
+Sample-path combination delivers calibrated `96.7%` holdout coverage with the tightest average `95%` band (`398` million AUD) and lowest `mean_winkler` (`410`), comfortably beating `stlf` (`562`), `ets` (`655`), and overly wide `arima` intervals (`820`).
+
+### Exercise 4
+
+Budget planners often fit a monthly model and ask for next year's `12`-month cumulative total: summing monthly point means works for expected totals, yet adding monthly variances under independence severely understates uncertainty because multi-step forecast errors are positively correlated. Replace the code in that chunk so that it fits automatic `ETS` to the full `auscafe` series (`1982`–`2018`), computes `point_sum` of the next `12` monthly point forecasts (`2019`), and with random seed `1` simulates `1,000` `12`-month sample paths to report `sim_mean`, `lower_80`, `upper_80`, `lower_95`, `upper_95`, `sim_width95`, and the naive uncorrelated `95%` width `naive_indep_width95`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-4
+#| echo: false
+learnr2::question(
+  "Budget planners often fit a monthly model and ask for next year's 12-month cumulative total: summing monthly point means works for expected totals, yet adding monthly variances under independence severely understates uncertainty because multi-step forecast errors are positively correlated. Replace the code in that chunk so that it fits automatic ETS to the full auscafe series (1982–2018), computes point_sum of the next 12 monthly point forecasts (2019), and with random seed 1 simulates 1,000 12-month sample paths to report sim_mean, lower_80, upper_80, lower_95, upper_95, sim_width95, and the naive uncorrelated 95% width naive_indep_width95. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-4-answer
+#| echo: true
+set.seed(1)
+
+auscafe <- aus_retail |>
+  filter(str_detect(Industry, "Takeaway")) |>
+  summarise(Turnover = sum(Turnover))
+
+cafe_ets_full <- auscafe |>
+  model(ets = ETS(Turnover))
+
+fc_12 <- cafe_ets_full |>
+  forecast(h = 12) |>
+  hilo(level = 95) |>
+  unpack_hilo(`95%`) |>
+  as_tibble()
+
+naive_w95 <- 2 * qnorm(0.975) *
+  sqrt(sum(((fc_12$`95%_upper` - fc_12$`95%_lower`) / (2 * qnorm(0.975)))^2))
+
+cafe_ets_full |>
+  generate(h = 12, times = 1000) |>
+  as_tibble() |>
+  summarise(annual_total = sum(.sim), .by = .rep) |>
+  summarise(
+    point_sum = sum(fc_12$.mean),
+    sim_mean = mean(annual_total),
+    lower_80 = quantile(annual_total, 0.10),
+    upper_80 = quantile(annual_total, 0.90),
+    lower_95 = quantile(annual_total, 0.025),
+    upper_95 = quantile(annual_total, 0.975),
+    sim_width95 = upper_95 - lower_95,
+    naive_indep_width95 = naive_w95
+  )
+```
+
+###
+
+While `sim_mean` (`19,167` million AUD) matches `point_sum` (`19,212` million AUD) within Monte Carlo noise, summing correlated monthly trajectories yields a `95%` annual interval of `[17,749, 20,529]` (`sim_width95 = 2,780` million AUD)—nearly `2.8` times wider than the naive independence formula (`995` million AUD) that ignores shock persistence across months.
+
+### Exercise 5
+
+When an agency needs historical estimates prior to the start of a series (`1982 Apr` for `auscafe`), reversing the time index turns backward extrapolation into a standard forward forecast ("backcasting"). Replace the code in that chunk so that it creates a reversed integer index on `auscafe`, fits a `12`-period seasonal `ETS` model in reverse time, forecasts `15` steps backward to cover `1981 Jan` through `1982 Mar`, restores `Month` in chronological order, and displays `Month` and `.mean` for `1981 Jan`, `1981 Aug`, and `1982 Mar`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-5
+#| echo: false
+learnr2::question(
+  "When an agency needs historical estimates prior to the start of a series (1982 Apr for auscafe), reversing the time index turns backward extrapolation into a standard forward forecast (\"backcasting\"). Replace the code in that chunk so that it creates a reversed integer index on auscafe, fits a 12-period seasonal ETS model in reverse time, forecasts 15 steps backward to cover 1981 Jan through 1982 Mar, restores Month in chronological order, and displays Month and .mean for 1981 Jan, 1981 Aug, and 1982 Mar. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-5-answer
+#| echo: true
+auscafe <- aus_retail |>
+  filter(str_detect(Industry, "Takeaway")) |>
+  summarise(Turnover = sum(Turnover))
+
+auscafe |>
+  mutate(rev_idx = rev(row_number())) |>
+  update_tsibble(index = rev_idx) |>
+  model(ets = ETS(Turnover ~ season(period = 12))) |>
+  forecast(h = 15) |>
+  mutate(Month = auscafe$Month[1] - (1:15)) |>
+  as_tibble() |>
+  arrange(Month) |>
+  select(Month, .mean) |>
+  slice(c(1, 8, 15))
+```
+
+###
+
+Re-indexing cleanly extends Australian takeaway spending backward from `199` million AUD in `1982 Mar` through `177` million AUD in `1981 Aug` to `180` million AUD in `1981 Jan`, preserving seasonal peaks and trend slope in reverse time.
+
+### Exercise 6
+
+Standard model evaluation computes `1`-step fitted values on training data and multi-step `1`-to-`60`-step errors on test data (mixing unequal horizon variances), yet **fable** also supports `h`-step in-sample fits and `1`-step out-of-sample test errors with frozen training parameters. Replace the code in that chunk so that it fits automatic `ARIMA` on $\log(\text{Turnover})$ over `1982`–`2013`, first summarizes `na_months`, `valid_months`, and `rmse_12step_train` for `12`-step-ahead training fitted values, and second applies those frozen parameters without re-estimation to the `2014`–`2018` test set to print `1`-step test `ME`, `RMSE`, `MAE`, and `MAPE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-6
+#| echo: false
+learnr2::question(
+  "Standard model evaluation computes 1-step fitted values on training data and multi-step 1-to-60-step errors on test data (mixing unequal horizon variances), yet fable also supports h-step in-sample fits and 1-step out-of-sample test errors with frozen training parameters. Replace the code in that chunk so that it fits automatic ARIMA on log(Turnover) over 1982–2013, first summarizes na_months, valid_months, and rmse_12step_train for 12-step-ahead training fitted values, and second applies those frozen parameters without re-estimation to the 2014–2018 test set to print 1-step test ME, RMSE, MAE, and MAPE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-6-answer
+#| echo: true
+auscafe <- aus_retail |>
+  filter(str_detect(Industry, "Takeaway")) |>
+  summarise(Turnover = sum(Turnover))
+
+cafe_train <- auscafe |>
+  filter(year(Month) <= 2013)
+cafe_test <- auscafe |>
+  filter(year(Month) > 2013)
+
+cafe_arima <- cafe_train |>
+  model(arima = ARIMA(log(Turnover)))
+
+fitted(cafe_arima, h = 12) |>
+  as_tibble() |>
+  summarise(
+    na_months = sum(is.na(.fitted)),
+    valid_months = sum(!is.na(.fitted)),
+    rmse_12step_train = sqrt(mean((cafe_train$Turnover - .fitted)^2, na.rm = TRUE))
+  )
+
+cafe_arima |>
+  refit(cafe_test) |>
+  accuracy() |>
+  select(.model, ME, RMSE, MAE, MAPE)
+```
+
+###
+
+Because seasonal (`12`-month) plus first differencing and multi-step recursion require warm-up history, the first `25` training months are `NA` across `356` valid `12`-step training fits (`RMSE = 44.1`), while applying the frozen parameters one step ahead across `2014`–`2018` yields constant-horizon out-of-sample `RMSE = 20.5` and `MAPE = 1.06%` (versus `46.2` when errors accumulate up to `60` months ahead).
+
+### Exercise 7
+
+Extreme data-entry spikes distort parameter estimates and inflate prediction intervals unless diagnosed first: a robust STL decomposition isolates anomalies inside `remainder`, where observations beyond `3` interquartile ranges (`IQR`) from the central quartiles ($Q_1 - 3\,\text{IQR}$ or $Q_3 + 3\,\text{IQR}$) have roughly a `1`-in-`500,000` chance under normality. Replace the code in that chunk so that it filters `tourism` to `Region == "Adelaide Hills"` and `Purpose == "Visiting"`, fits a robust non-seasonal STL decomposition (`period = 1`), and returns `Quarter`, `Trips`, `trend`, and `remainder` for any extreme `3`-IQR remainder outlier. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-7
+#| echo: false
+learnr2::question(
+  "Extreme data-entry spikes distort parameter estimates and inflate prediction intervals unless diagnosed first: a robust STL decomposition isolates anomalies inside remainder, where observations beyond 3 interquartile ranges (IQR) from the central quartiles have roughly a 1-in-500,000 chance under normality. Replace the code in that chunk so that it filters tourism to Region == \"Adelaide Hills\" and Purpose == \"Visiting\", fits a robust non-seasonal STL decomposition (period = 1), and returns Quarter, Trips, trend, and remainder for any extreme 3-IQR remainder outlier. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-7-answer
+#| echo: true
+tourism |>
+  filter(Region == "Adelaide Hills", Purpose == "Visiting") |>
+  model(stl = STL(Trips ~ season(period = 1), robust = TRUE)) |>
+  components() |>
+  filter(
+    remainder < quantile(remainder, 0.25) - 3 * IQR(remainder) |
+      remainder > quantile(remainder, 0.75) + 3 * IQR(remainder)
+  ) |>
+  select(Quarter, Trips, trend, remainder)
+```
+
+###
+
+Robust STL flags a single unmistakable anomaly in `2002 Q4`, where `81.1` thousand recorded overnight visits sit `70.0` thousand trips above the smooth local trend of `11.1` thousand.
+
+### Exercise 8
+
+When domain investigation confirms an outlier is an unrepeatable recording error (rather than a recurring holiday surge that needs indicator predictors), removing the observation creates an explicit `NA` gap that ARIMA state-space filtering can interpolate cleanly so gap-intolerant methods such as `ETS` and `STL` can run. Replace the code in that chunk so that it drops the `2002 Q4` outlier from Adelaide Hills visiting trips, fills the time gap with `NA`, fits automatic `ARIMA` on `Trips` to interpolate the missing quarter, and compares `raw_trips` versus `interpolated_trips` from `2002 Q2` through `2003 Q2`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-8
+#| echo: false
+learnr2::question(
+  "When domain investigation confirms an outlier is an unrepeatable recording error (rather than a recurring holiday surge that needs indicator predictors), removing the observation creates an explicit NA gap that ARIMA state-space filtering can interpolate cleanly so gap-intolerant methods such as ETS and STL can run. Replace the code in that chunk so that it drops the 2002 Q4 outlier from Adelaide Hills visiting trips, fills the time gap with NA, fits automatic ARIMA on Trips to interpolate the missing quarter, and compares raw_trips versus interpolated_trips from 2002 Q2 through 2003 Q2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-8-answer
+#| echo: true
+ah_trips <- tourism |>
+  filter(Region == "Adelaide Hills", Purpose == "Visiting")
+
+ah_outliers <- ah_trips |>
+  model(stl = STL(Trips ~ season(period = 1), robust = TRUE)) |>
+  components() |>
+  filter(
+    remainder < quantile(remainder, 0.25) - 3 * IQR(remainder) |
+      remainder > quantile(remainder, 0.75) + 3 * IQR(remainder)
+  )
+
+ah_miss <- ah_trips |>
+  anti_join(ah_outliers, by = c("Region", "State", "Purpose", "Quarter")) |>
+  fill_gaps()
+
+ah_interp <- ah_miss |>
+  model(arima = ARIMA(Trips)) |>
+  interpolate(ah_miss)
+
+ah_trips |>
+  as_tibble() |>
+  select(Quarter, raw_trips = Trips) |>
+  left_join(
+    ah_interp |> as_tibble() |> select(Quarter, interpolated_trips = Trips),
+    by = "Quarter"
+  ) |>
+  filter(Quarter >= yearquarter("2002 Q2"), Quarter <= yearquarter("2003 Q2"))
+```
+
+###
+
+State-space ARIMA interpolation replaces the anomalous `81.1` thousand count in `2002 Q4` with `8.50` thousand visits—right in line with `10.8` thousand in `2002 Q3` and `7.33` thousand in `2003 Q1`—while leaving every non-missing quarter untouched.
+
+### Exercise 9
+
+Quantify how much that single `2002 Q4` spike distorts downstream uncertainty if left uncleaned. Replace the code in that chunk so that it fits automatic `ETS` on `Trips` to both the raw Adelaide Hills visiting series and the ARIMA-interpolated series, forecasts `8` quarters (`2` years) ahead, and compares average point forecast `mean_fc` and average `95%` prediction interval width `mean_width95` across the two series. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-9
+#| echo: false
+learnr2::question(
+  "Quantify how much that single 2002 Q4 spike distorts downstream uncertainty if left uncleaned. Replace the code in that chunk so that it fits automatic ETS on Trips to both the raw Adelaide Hills visiting series and the ARIMA-interpolated series, forecasts 8 quarters (2 years) ahead, and compares average point forecast mean_fc and average 95% prediction interval width mean_width95 across the two series. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-9-answer
+#| echo: true
+ah_trips <- tourism |>
+  filter(Region == "Adelaide Hills", Purpose == "Visiting")
+
+ah_outliers <- ah_trips |>
+  model(stl = STL(Trips ~ season(period = 1), robust = TRUE)) |>
+  components() |>
+  filter(remainder > quantile(remainder, 0.75) + 3 * IQR(remainder))
+
+ah_miss <- ah_trips |>
+  anti_join(ah_outliers, by = c("Region", "State", "Purpose", "Quarter")) |>
+  fill_gaps()
+
+ah_interp <- ah_miss |>
+  model(arima = ARIMA(Trips)) |>
+  interpolate(ah_miss)
+
+bind_rows(
+  ah_trips |>
+    model(ets = ETS(Trips)) |>
+    forecast(h = 8) |>
+    hilo(level = 95) |>
+    unpack_hilo(`95%`) |>
+    as_tibble() |>
+    mutate(series = "Raw (with 2002 Q4 spike)"),
+  ah_interp |>
+    model(ets = ETS(Trips)) |>
+    forecast(h = 8) |>
+    hilo(level = 95) |>
+    unpack_hilo(`95%`) |>
+    as_tibble() |>
+    mutate(series = "Cleaned (ARIMA interpolated)")
+) |>
+  summarise(
+    mean_fc = mean(.mean),
+    mean_width95 = mean(`95%_upper` - `95%_lower`),
+    .by = series
+  )
+```
+
+###
+
+Repairing that single `2002 Q4` spike pulls the `8`-quarter `ETS` point mean from `28.9` down to `21.1` thousand visits and shrinks the average `95%` prediction interval width by two-thirds from `109.` to `36.7` thousand visits.
+
+### Exercise 10
+
+Return to the `auscafe` forecast combination experiment and replace the code in that chunk with an exploratory line plot comparing `2009`–`2018` actual monthly takeaway `Turnover` against the `2014`–`2018` `60`-month point forecasts from `ets`, `stlf`, `arima`, and `combination`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-10
+#| echo: false
+learnr2::question(
+  "Return to the auscafe forecast combination experiment and replace the code in that chunk with an exploratory line plot comparing 2009–2018 actual monthly takeaway Turnover against the 2014–2018 60-month point forecasts from ets, stlf, arima, and combination. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-10-answer
+#| echo: true
+#| fig-alt: "Line chart of monthly Australian takeaway food turnover from 2009 to 2018 in black overlaid with 60-month point forecasts (2014-2018) from arima, combination, ets, and stlf. The ets curve drifts noticeably above actual turnover after 2015 while arima and stlf sit slightly below, placing the combination average right through the middle of realized monthly spending."
+auscafe <- aus_retail |>
+  filter(str_detect(Industry, "Takeaway")) |>
+  summarise(Turnover = sum(Turnover))
+
+auscafe |>
+  filter(year(Month) <= 2013) |>
+  model(
+    ets = ETS(Turnover),
+    stlf = decomposition_model(
+      STL(log(Turnover) ~ season(window = Inf)),
+      ETS(season_adjust ~ season("N"))
+    ),
+    arima = ARIMA(log(Turnover) ~ pdq(1, 1, 0) + PDQ(2, 1, 2))
+  ) |>
+  mutate(combination = mean(ets, stlf, arima)) |>
+  forecast(h = "5 years") |>
+  as_tibble() |>
+  mutate(date = as.Date(Month)) |>
+  ggplot(aes(x = date, y = .mean, color = .model)) +
+  geom_line(
+    data = auscafe |> filter(year(Month) >= 2009) |> as_tibble() |> mutate(date = as.Date(Month)),
+    aes(x = date, y = Turnover),
+    inherit.aes = FALSE,
+    color = "grey20"
+  ) +
+  geom_line(linewidth = 0.7)
+```
+
+###
+
+Visualizing all four `2014`–`2018` trajectories shows why the equal-weight ensemble excels: `ets` overshoots the post-`2015` trend while `stlf` and `arima` undershoot slightly, bracketing realized turnover so their average tracks both seasonal spikes and multi-year growth closely.
+
+### Exercise 11
+
+Upgrade the `auscafe` combination chart into a polished publication-ready graphic: with random seed `1`, shade the simulated `95%` empirical prediction ribbon (`250` paths) for `Combination` behind the `2009`–`2018` observed series and the four `2014`–`2018` point-forecast curves (`Combination` highlighted as a thicker solid curve and component models in distinct colors), mark the `2014 Jan` train/test split with a vertical dashed line, format y-axis labels in million AUD with commas, apply a clean minimal theme, and write an informative title, subtitle citing `Combination RMSE = 41.0M` and `95% Winkler = 410`, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-11
+#| echo: false
+learnr2::question(
+  "Upgrade the auscafe combination chart into a polished publication-ready graphic: with random seed 1, shade the simulated 95% empirical prediction ribbon (250 paths) for Combination behind the 2009–2018 observed series and the four 2014–2018 point-forecast curves (Combination highlighted as a thicker solid curve and component models in distinct colors), mark the 2014 Jan train/test split with a vertical dashed line, format y-axis labels in million AUD with commas, apply a clean minimal theme, and write an informative title, subtitle citing Combination RMSE = 41.0M and 95% Winkler = 410, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-11-answer
+#| echo: true
+#| fig-alt: "Publication-quality time series plot of Australian monthly takeaway food turnover from 2009 to 2018 showing observed spending, a vertical dashed cutoff at January 2014, 60-month point forecasts from ETS, STL-ETS, ARIMA, and their equal-weight Combination, plus a shaded 95% simulated prediction ribbon for the Combination. The Combination curve tracks actual 2014-2018 spending with an RMSE of 41.0 million AUD and 96.7% empirical coverage inside its 95% band (Winkler score 410), outperforming all three individual models."
+set.seed(1)
+
+auscafe <- aus_retail |>
+  filter(str_detect(Industry, "Takeaway")) |>
+  summarise(Turnover = sum(Turnover))
+
+cafe_fit <- auscafe |>
+  filter(year(Month) <= 2013) |>
+  model(
+    ETS = ETS(Turnover),
+    `STL-ETS` = decomposition_model(
+      STL(log(Turnover) ~ season(window = Inf)),
+      ETS(season_adjust ~ season("N"))
+    ),
+    ARIMA = ARIMA(log(Turnover) ~ pdq(1, 1, 0) + PDQ(2, 1, 2))
+  ) |>
+  mutate(Combination = mean(ETS, `STL-ETS`, ARIMA))
+
+comb_ribbon <- cafe_fit |>
+  select(Combination) |>
+  generate(h = "5 years", times = 250) |>
+  as_tibble() |>
+  summarise(
+    lower = quantile(.sim, 0.025),
+    upper = quantile(.sim, 0.975),
+    .by = Month
+  ) |>
+  mutate(date = as.Date(Month))
+
+fc_lines <- cafe_fit |>
+  forecast(h = "5 years") |>
+  as_tibble() |>
+  mutate(
+    date = as.Date(Month),
+    .model = factor(.model, levels = c("Combination", "ARIMA", "STL-ETS", "ETS"))
+  )
+
+obs_recent <- auscafe |>
+  filter(year(Month) >= 2009) |>
+  as_tibble() |>
+  mutate(date = as.Date(Month))
+
+ggplot() +
+  geom_ribbon(
+    data = comb_ribbon,
+    aes(x = date, ymin = lower, ymax = upper),
+    fill = "#0072B2",
+    alpha = 0.18
+  ) +
+  geom_vline(
+    xintercept = as.Date("2014-01-01"),
+    linetype = "dashed",
+    color = "grey45",
+    linewidth = 0.45
+  ) +
+  geom_line(
+    data = obs_recent,
+    aes(x = date, y = Turnover),
+    color = "#111827",
+    linewidth = 0.65
+  ) +
+  geom_line(
+    data = fc_lines |> filter(.model != "Combination"),
+    aes(x = date, y = .mean, color = .model),
+    linewidth = 0.65,
+    alpha = 0.85
+  ) +
+  geom_line(
+    data = fc_lines |> filter(.model == "Combination"),
+    aes(x = date, y = .mean, color = .model),
+    linewidth = 1.05
+  ) +
+  scale_color_manual(
+    values = c(
+      "Combination" = "#0072B2",
+      "ARIMA" = "#009E73",
+      "STL-ETS" = "#E69F00",
+      "ETS" = "#D55E00"
+    )
+  ) +
+  scale_y_continuous(labels = label_dollar(suffix = "M")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Equal-Weight Forecast Combination Beats Every Component Model on Holdout Data",
+    subtitle = "60-month forecasts (2014-2018) with simulated 95% Combination band: RMSE = $41.0M, coverage = 96.7%, Winkler = 410",
+    x = "Month",
+    y = "Monthly Takeaway Turnover (AUD)",
+    color = "Forecast Model",
+    caption = "Source: fpp3::aus_retail takeaway food services (trained 1982-2013, evaluated 2014-2018) | Black curve = observed"
+  )
+```
+
+###
+
+Combining diverse model structures hedges uncertainty at almost zero tuning cost: across `60` out-of-sample months, the equal-weight ensemble delivers both the sharpest point accuracy (`RMSE = 41.0` million AUD) and the best-calibrated `95%` interval score (`Winkler = 410`).
+
+### Exercise 12
+
+Commit and push `analysis.qmd` to GitHub with a clear message such as:
+
+```default
+Add forecast combinations, aggregate intervals, and outlier repair
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: forecast-combinations-aggregates-and-messy-data-12
+#| echo: false
+learnr2::question(
+  "Commit and push analysis.qmd to GitHub with a clear message such as: Add forecast combinations, aggregate intervals, and outlier repair In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+f92b6c4 Add forecast combinations, aggregate intervals, and outlier repair
+a4c91e2 Complete weekly, count, and bounded forecast analysis
+7b12d08 Load tidyverse, fpp3, and scales in analysis.qmd
+```
+
+###
+
+Your repository now documents end-to-end practical remedies across weekly harmonic/STL modeling, Croston intermittent demand, bounded transformations, simulated forecast combinations, cumulative totals, backcasting, and robust outlier interpolation.
+
+## Summary
+
+This tutorial covered [Chapter 13: Some Practical Forecasting Issues](https://otexts.com/fpp3/practical.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You have learned how to handle fractional weekly cycles with STL-ETS and dynamic harmonic regression, model sparse small-count series with Croston's ratio, keep forecast distributions positive or interval-bounded via monotonic transformations, combine multi-model point and simulated sample-path forecasts, build correlated multi-period aggregate intervals and reverse-time backcasts, and diagnose and interpolate extreme outliers with robust STL and state-space ARIMA.
+
+For a comprehensive synthesis of five decades of ensemble research, read Wang, Hyndman, Li, and Kang's 2023 review "[Forecast Combinations: An Over 50-Year Review](https://doi.org/10.1016/j.ijforecast.2022.11.005)" in the *International Journal of Forecasting*. For stochastic foundations of intermittent count and inventory forecasting beyond Croston's heuristic, consult Boylan and Syntetos's [*Intermittent Demand Forecasting: Context, Methods and Applications*](https://doi.org/10.1002/9781119135289) and the **[fable](https://fable.tidyverts.org/)** reference documentation.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/practical-issues/blob/main/analysis.qmd`.
+
+###
+
+Keeping the full modeling script under version control ensures every transformation, holdout split, random seed, and outlier repair rule remains transparent and reproducible.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/practical-issues/`.
+
+###
+
+Across all thirteen chapters of *Forecasting: Principles and Practice*, pairing diagnostic plots, domain-aware transformations, and honest out-of-sample interval scoring with ensemble averaging equips you to tackle messy operational forecasting problems systematically.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "practical-issues")
+```

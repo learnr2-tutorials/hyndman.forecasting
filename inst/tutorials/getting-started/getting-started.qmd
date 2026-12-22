@@ -1,0 +1,1162 @@
+---
+title: "Getting Started"
+subtitle: "Predictability conditions, planning horizons, time series structures, forecast distributions, and prediction intervals."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 1
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(fpp3)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 1: Getting Started](https://otexts.com/fpp3/intro.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn what makes future quantities predictable or unpredictable, how forecasting differs from setting targets and operational planning, how the five stages of a forecasting workflow unfold on tidy time series, and how forecast distributions express growing uncertainty through prediction intervals.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `getting-started`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Getting Started"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named getting-started. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Getting Started\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Sound statistical forecasting focuses on replicable, testable methods that separate lasting structural signals from one-off historical noise. Distinguishing genuine forecastable structure from pure randomness gives organizations a decisive edge over guesswork.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[fpp3](https://cran.r-project.org/package=fpp3)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, fpp3, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fpp3)
+library(scales)
+```
+
+###
+
+Loading **fpp3** attaches the tidy time series ecosystem—**[tsibble](https://tsibble.tidyverts.org/)** for time-indexed tables, **[tsibbledata](https://tsibbledata.tidyverts.org/)** for real-world benchmark series, **[feasts](https://feasts.tidyverts.org/)** for exploratory diagnostics and decomposition, and **[fable](https://fable.tidyverts.org/)** for statistical forecasting models.
+
+### Exercise 3
+
+In the R Terminal, run `?vic_elec`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "In the R Terminal, run ?vic_elec. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+Description:
+
+     'vic_elec' is a half-hourly 'tsibble' with three values:
+
+       Demand:       Total electricity demand in MWh.
+       Temperature:  Temperature of Melbourne (BOM site 086071).
+       Holiday:      Indicator for if that day is a public holiday.
+
+Source:
+
+     Australian Energy Market Operator.
+```
+
+###
+
+Operational demand in `vic_elec` comes from the Australian Energy Market Operator and excludes small rooftop solar installations and major industrial smelters. Reading dataset documentation first clarifies exact measurement units—here megawatt-hours (`MWh`) every 30 minutes—before any modeling begins.
+
+## Predictability, Drivers, and Case Studies
+
+Why can power grid operators predict regional electricity load days ahead with remarkable precision, whereas currency and equity traders cannot beat a coin toss on tomorrow's price direction? This section tests the four pillars of predictability and explores the chapter's real-world consulting case studies using `vic_elec`, `gafa_stock`, `PBS`, and `ansett`.
+
+### Exercise 1
+
+Add a chunk to `analysis.qmd` that prints `vic_elec`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: predictability-drivers-and-case-studies-1
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that prints vic_elec. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: predictability-drivers-and-case-studies-1-answer
+#| echo: true
+vic_elec
+```
+
+###
+
+A `tsibble` stores sequential measurements recorded at regular spacing—here `52,608` half-hourly rows (`[30m]`) indexed by `Time` in the `Australia/Melbourne` time zone from January 2012 through December 2014. Short-term electricity load satisfies all four conditions for high predictability: clear physical and calendar drivers (`Temperature` and `Holiday`), abundant historical records, stable week-to-week consumption habits, and residential retail tariffs that do not shift when forecasts are published.
+
+### Exercise 2
+
+Organizations rely on different forecast horizons for distinct operational roles—short-term staff and generator scheduling, medium-term fuel and equipment procurement, and long-term plant investment—while keeping *forecasts* (objective predictions), *goals* (desired outcomes), and *plans* (actions bridging the two) separate. Replace the code in that chunk so that it aggregates `vic_elec` by `Date` to daily total `Demand_GWh` (`Demand` summed and divided by `1000`), daily maximum temperature `Max_Temp`, and `Holiday` status, and then summarizes total `days`, `mean_gwh`, `sd_gwh`, `min_gwh`, and `max_gwh` across the entire three-year span. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: predictability-drivers-and-case-studies-2
+#| echo: false
+learnr2::question(
+  "Organizations rely on different forecast horizons for distinct operational roles—short-term staff and generator scheduling, medium-term fuel and equipment procurement, and long-term plant investment—while keeping forecasts (objective predictions), goals (desired outcomes), and plans (actions bridging the two) separate. Replace the code in that chunk so that it aggregates vic_elec by Date to daily total Demand_GWh (Demand summed and divided by 1000), daily maximum temperature Max_Temp, and Holiday status, and then summarizes total days, mean_gwh, sd_gwh, min_gwh, and max_gwh across the entire three-year span. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: predictability-drivers-and-case-studies-2-answer
+#| echo: true
+vic_elec |>
+  as_tibble() |>
+  summarize(
+    Demand_GWh = sum(Demand) / 1000,
+    Max_Temp = max(Temperature),
+    Holiday = any(Holiday),
+    .by = Date
+  ) |>
+  summarize(
+    days = n(),
+    mean_gwh = mean(Demand_GWh),
+    sd_gwh = sd(Demand_GWh),
+    min_gwh = min(Demand_GWh),
+    max_gwh = max(Demand_GWh)
+  )
+```
+
+###
+
+Across all `1,096` days (including leap year 2012), Victoria consumed an average of `224.` gigawatt-hours (`GWh`) per day with a standard deviation of `25.5` GWh, ranging more than twofold from a mild holiday minimum of `161.` GWh to a heatwave peak of `347.` GWh.
+
+### Exercise 3
+
+An *explanatory model* links electricity load to external predictors such as weather and calendar schedules, a pure *time series model* extrapolates solely from lagged demand ($ED_{t}, ED_{t-1}, \dots$), and a *dynamic regression model* combines both lagged load and external covariates. Replace the code in that chunk so that from the daily `vic_elec` summary it classifies each `Date` into `Day_Type` (`"Weekend/Holiday"` when `Holiday` is true or the day falls on Saturday or Sunday, else `"Working Day"`) and `Temp_Band` (`"Cool (<20C)"` below `20`, `"Mild (20-30C)"` from `20` through `30`, and `"Hot (>30C)"` above `30`), and computes `days`, `mean_gwh`, and `sd_gwh` for every combination sorted by `Temp_Band` and `Day_Type`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: predictability-drivers-and-case-studies-3
+#| echo: false
+learnr2::question(
+  "An explanatory model links electricity load to external predictors such as weather and calendar schedules, a pure time series model extrapolates solely from lagged demand, and a dynamic regression model combines both lagged load and external covariates. Replace the code in that chunk so that from the daily vic_elec summary it classifies each Date into Day_Type (\"Weekend/Holiday\" when Holiday is true or the day falls on Saturday or Sunday, else \"Working Day\") and Temp_Band (\"Cool (<20C)\" below 20, \"Mild (20-30C)\" from 20 through 30, and \"Hot (>30C)\" above 30), and computes days, mean_gwh, and sd_gwh for every combination sorted by Temp_Band and Day_Type. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: predictability-drivers-and-case-studies-3-answer
+#| echo: true
+vic_elec |>
+  as_tibble() |>
+  summarize(
+    Demand_GWh = sum(Demand) / 1000,
+    Max_Temp = max(Temperature),
+    Holiday = any(Holiday),
+    .by = Date
+  ) |>
+  mutate(
+    Day_Type = if_else(
+      Holiday | wday(Date, week_start = 1) >= 6,
+      "Weekend/Holiday",
+      "Working Day"
+    ),
+    Temp_Band = case_when(
+      Max_Temp < 20 ~ "Cool (<20C)",
+      Max_Temp <= 30 ~ "Mild (20-30C)",
+      TRUE ~ "Hot (>30C)"
+    )
+  ) |>
+  summarize(
+    days = n(),
+    mean_gwh = mean(Demand_GWh),
+    sd_gwh = sd(Demand_GWh),
+    .by = c(Temp_Band, Day_Type)
+  ) |>
+  arrange(Temp_Band, Day_Type)
+```
+
+###
+
+Both physical and calendar predictors exert strong, systematic effects: working days draw roughly `35` to `36` GWh more power than weekends and holidays in every temperature band, while mild days (`188.` GWh on weekends/holidays and `224.` GWh on working days) climb in cool weather (`204.` and `240.` GWh) for heating and surge on hot days above 30°C (`226.` and `261.` GWh) for air conditioning.
+
+### Exercise 4
+
+In liquid financial and foreign-exchange markets, abundant price history is the *only* predictability condition met—traders immediately act on public expectations so prices absorb forecasts instantly, turning daily price direction into a near coin flip. Replace the code in that chunk so that for each stock `Symbol` in `gafa_stock` sorted by `Date`, it computes daily proportional `Close` returns and an indicator for whether `Close` exceeded the previous trading day's `Close`, and summarizes non-missing `trading_days`, `up_days`, `up_prop`, and the lag-1 correlation `lag1_cor` between consecutive daily returns. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: predictability-drivers-and-case-studies-4
+#| echo: false
+learnr2::question(
+  "In liquid financial and foreign-exchange markets, abundant price history is the only predictability condition met—traders immediately act on public expectations so prices absorb forecasts instantly, turning daily price direction into a near coin flip. Replace the code in that chunk so that for each stock Symbol in gafa_stock sorted by Date, it computes daily proportional Close returns and an indicator for whether Close exceeded the previous trading day's Close, and summarizes non-missing trading_days, up_days, up_prop, and the lag-1 correlation lag1_cor between consecutive daily returns. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: predictability-drivers-and-case-studies-4-answer
+#| echo: true
+gafa_stock |>
+  as_tibble() |>
+  arrange(Symbol, Date) |>
+  mutate(
+    ret = (Close - lag(Close)) / lag(Close),
+    up = Close > lag(Close),
+    .by = Symbol
+  ) |>
+  summarize(
+    trading_days = sum(!is.na(ret)),
+    up_days = sum(up, na.rm = TRUE),
+    up_prop = mean(up, na.rm = TRUE),
+    lag1_cor = cor(ret[-1], lag(ret)[-1], use = "complete.obs"),
+    .by = Symbol
+  )
+```
+
+###
+
+Across `1,257` trading days from 2014 through 2018, all four technology stocks rose between `52.0%` (`AAPL`, `654` days) and `54.5%` (`AMZN`, `685` days) of the time, and lag-1 return correlations sit near zero (`-0.0125` for `FB` to `0.0370` for `GOOG`). Recognizing when forecasts cannot outperform a naive random-walk benchmark protects analysts from overpromising accuracy where none is attainable.
+
+### Exercise 5
+
+Before fitting any model, forecasters must decide *what* to predict—individual product groups or totals, monthly or annual frequency, and manual or automated pipelines—as illustrated by the Australian Pharmaceutical Benefits Scheme (`PBS`), where federal drug subsidy budgets had been repeatedly underestimated by nearly A\$1 billion. Replace the code in that chunk so that it aggregates `PBS` by calendar `Year` (`2000` through `2007` complete years) to total prescriptions `Scripts_M` (in millions) and total government expenditure `Cost_M` (in millions of Australian dollars), sorted by `Year`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: predictability-drivers-and-case-studies-5
+#| echo: false
+learnr2::question(
+  "Before fitting any model, forecasters must decide what to predict—individual product groups or totals, monthly or annual frequency, and manual or automated pipelines—as illustrated by the Australian Pharmaceutical Benefits Scheme (PBS), where federal drug subsidy budgets had been repeatedly underestimated by nearly AUD 1 billion. Replace the code in that chunk so that it aggregates PBS by calendar Year (2000 through 2007 complete years) to total prescriptions Scripts_M (in millions) and total government expenditure Cost_M (in millions of Australian dollars), sorted by Year. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: predictability-drivers-and-case-studies-5-answer
+#| echo: true
+PBS |>
+  as_tibble() |>
+  mutate(Year = year(Month)) |>
+  filter(Year >= 2000, Year <= 2007) |>
+  summarize(
+    Scripts_M = sum(Scripts) / 1e6,
+    Cost_M = sum(Cost) / 1e6,
+    .by = Year
+  ) |>
+  arrange(Year)
+```
+
+###
+
+Between `2000` and `2007`, annual `PBS` prescription volume rose `19.7%` from `142.` million to `170.` million scripts, whereas total expenditure jumped `64.9%` from `A\$3,440` million to `A\$5,673` million as newer, costlier medications entered the subsidy schedule.
+
+### Exercise 6
+
+Forecasting `PBS` expenditure accurately required modeling hundreds of disaggregated monthly drug series subject to trends, seasonality, new subsidy listings, and generic price drops. Replace the code in that chunk so that across the entire `PBS` dataset it groups by `Concession` and `Type` to count distinct `ATC1`-by-`ATC2` drug `series_groups`, `total_scripts_m` (in millions), `total_cost_b` (in billions of dollars), and `mean_cost_per_script` (total `Cost` divided by total `Scripts`), sorted from highest `total_cost_b` to lowest. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: predictability-drivers-and-case-studies-6
+#| echo: false
+learnr2::question(
+  "Forecasting PBS expenditure accurately required modeling hundreds of disaggregated monthly drug series subject to trends, seasonality, new subsidy listings, and generic price drops. Replace the code in that chunk so that across the entire PBS dataset it groups by Concession and Type to count distinct ATC1-by-ATC2 drug series_groups, total_scripts_m (in millions), total_cost_b (in billions of dollars), and mean_cost_per_script (total Cost divided by total Scripts), sorted from highest total_cost_b to lowest. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: predictability-drivers-and-case-studies-6-answer
+#| echo: true
+PBS |>
+  as_tibble() |>
+  summarize(
+    series_groups = n_distinct(pick(ATC1, ATC2)),
+    total_scripts_m = sum(Scripts) / 1e6,
+    total_cost_b = sum(Cost) / 1e9,
+    mean_cost_per_script = sum(Cost) / sum(Scripts),
+    .by = c(Concession, Type)
+  ) |>
+  arrange(desc(total_cost_b))
+```
+
+###
+
+Each of the four `Concession`-by-`Type` strata tracks `84` anatomical-therapeutic-chemical (`ATC2`) categories—`336` monthly series in all—making automated model selection indispensable. `Concessional` `Co-payments` dominate overall volume at `1,580.` million scripts and `A\$35.6` billion, whereas `General` `Co-payments` carry a much higher average cost of `A\$34.0` per script (`9.56 / 0.281`) than `Concessional` `Co-payments` at `A\$22.5` (`35.6 / 1.580`).
+
+### Exercise 7
+
+Another chapter case study examines weekly domestic airline passenger counts in `ansett` across major Australian city pairs and three ticket classes. Replace the code in that chunk so that it summarizes `ansett` by `Class` to compute total `route_weeks`, `zero_weeks` where `Passengers` equals `0`, `mean_pax`, and `max_pax`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: predictability-drivers-and-case-studies-7
+#| echo: false
+learnr2::question(
+  "Another chapter case study examines weekly domestic airline passenger counts in ansett across major Australian city pairs and three ticket classes. Replace the code in that chunk so that it summarizes ansett by Class to compute total route_weeks, zero_weeks where Passengers equals 0, mean_pax, and max_pax. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: predictability-drivers-and-case-studies-7-answer
+#| echo: true
+ansett |>
+  as_tibble() |>
+  summarize(
+    route_weeks = n(),
+    zero_weeks = sum(Passengers == 0),
+    mean_pax = mean(Passengers),
+    max_pax = max(Passengers),
+    .by = Class
+  )
+```
+
+###
+
+Across ten domestic routes, `Economy` averages `6,772.` passengers per route-week (peaking at `32,468`) compared with `596.` in `Business` and `394.` in `First`, yet every cabin records between `85` and `108` route-weeks with exactly zero passengers.
+
+### Exercise 8
+
+Gathering institutional knowledge alongside raw numbers (Step 2 of a forecasting project) explains structural shocks in `ansett`: a nationwide pilots' dispute grounded flights in 1989, and a temporary cabin-reclassification trial shifted seats across classes in 1992. Replace the code in that chunk so that on the `"MEL-SYD"` trunk route with positive `Passengers`, it labels `1992` weeks as `"1992 Trial Year"` and all other active weeks as `"Other Active Years"`, and summarizes `weeks`, `mean_pax`, and `max_pax` by `Class` and `Period`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: predictability-drivers-and-case-studies-8
+#| echo: false
+learnr2::question(
+  "Gathering institutional knowledge alongside raw numbers (Step 2 of a forecasting project) explains structural shocks in ansett: a nationwide pilots' dispute grounded flights in 1989, and a temporary cabin-reclassification trial shifted seats across classes in 1992. Replace the code in that chunk so that on the \"MEL-SYD\" trunk route with positive Passengers, it labels 1992 weeks as \"1992 Trial Year\" and all other active weeks as \"Other Active Years\", and summarizes weeks, mean_pax, and max_pax by Class and Period. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: predictability-drivers-and-case-studies-8-answer
+#| echo: true
+ansett |>
+  filter(Airports == "MEL-SYD", Passengers > 0) |>
+  as_tibble() |>
+  mutate(
+    Period = if_else(year(Week) == 1992, "1992 Trial Year", "Other Active Years")
+  ) |>
+  summarize(
+    weeks = n(),
+    mean_pax = mean(Passengers),
+    max_pax = max(Passengers),
+    .by = c(Class, Period)
+  ) |>
+  arrange(Class, Period)
+```
+
+###
+
+On Melbourne–Sydney (`"MEL-SYD"`), reassigning cabin seats during `1992` more than doubled average weekly `Business` traffic from `1,609.` passengers across `122` earlier active weeks to `4,111.` across `47` weeks (reaching `10,433` in a single week). Blindly extrapolating that temporary trial without domain context would severely distort post-trial cabin forecasts.
+
+### Exercise 9
+
+Preliminary graphing (Step 3 of a forecasting task) immediately exposes anomalies, structural breaks, and seasonal swings that summary tables can hide. Replace the code in that chunk with a faceted weekly line plot of `Passengers` against `Week` for `Airports == "MEL-SYD"` in `ansett`, using one vertical panel per `Class` with free y-axis scales. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: predictability-drivers-and-case-studies-9
+#| echo: false
+learnr2::question(
+  "Preliminary graphing (Step 3 of a forecasting task) immediately exposes anomalies, structural breaks, and seasonal swings that summary tables can hide. Replace the code in that chunk with a faceted weekly line plot of Passengers against Week for Airports == \"MEL-SYD\" in ansett, using one vertical panel per Class with free y-axis scales. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: predictability-drivers-and-case-studies-9-answer
+#| echo: true
+#| fig-alt: "Three-panel weekly time series line plot of Melbourne-to-Sydney Ansett passenger counts from 1987 to 1992 faceted by Business, Economy, and First class with free vertical scales. All three cabins plunge to zero for seven weeks during late 1989, and Business traffic surges sharply from roughly 1,600 to over 10,000 passengers per week during late 1991 and early 1992 before reverting."
+ansett |>
+  filter(Airports == "MEL-SYD") |>
+  ggplot(aes(x = Week, y = Passengers)) +
+  geom_line() +
+  facet_wrap(~ Class, ncol = 1, scales = "free_y")
+```
+
+###
+
+Plotting `"MEL-SYD"` weekly traffic reveals three distinct features at a glance: the seven-week collapse to `0` passengers during late `1989` (`1989 W34`–`W40`), a brief dip when a discount rival entered and folded, and the sharp late-1991 to 1992 `Business` surge mirrored by temporary dips in `Economy` and `First`.
+
+### Exercise 10
+
+Explore the nonlinear weather relationship behind Victoria's electricity load before building a finished graphic. Replace the code in that chunk with a scatter plot of daily `Demand_GWh` against daily `Max_Temp` computed from `vic_elec`, coloring points by whether the day is a `"Working Day"` or `"Weekend/Holiday"`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: predictability-drivers-and-case-studies-10
+#| echo: false
+learnr2::question(
+  "Explore the nonlinear weather relationship behind Victoria's electricity load before building a finished graphic. Replace the code in that chunk with a scatter plot of daily Demand_GWh against daily Max_Temp computed from vic_elec, coloring points by whether the day is a \"Working Day\" or \"Weekend/Holiday\". Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: predictability-drivers-and-case-studies-10-answer
+#| echo: true
+#| fig-alt: "Scatter plot of daily Victorian electricity demand in gigawatt-hours against daily maximum Melbourne temperature in degrees Celsius across 1,096 days, colored by Working Day versus Weekend/Holiday. Points trace two parallel J-shaped curves with minimums near 20 to 23 degrees Celsius, rising moderately on cold winter days and steeply above 30 degrees up to 347 GWh on hot working days."
+vic_elec |>
+  as_tibble() |>
+  summarize(
+    Demand_GWh = sum(Demand) / 1000,
+    Max_Temp = max(Temperature),
+    Holiday = any(Holiday),
+    .by = Date
+  ) |>
+  mutate(
+    Day_Type = if_else(
+      Holiday | wday(Date, week_start = 1) >= 6,
+      "Weekend/Holiday",
+      "Working Day"
+    )
+  ) |>
+  ggplot(aes(x = Max_Temp, y = Demand_GWh, color = Day_Type)) +
+  geom_point(alpha = 0.5)
+```
+
+###
+
+Daily electricity consumption traces two cleanly separated J-shaped curves: demand bottoms out around comfortable `20`–`24`°C days, climbs gently below `18`°C for space heating, and rises steeply past `30`°C as air-conditioning load intensifies, with working days shifted upward by roughly `35` GWh across the entire temperature spectrum.
+
+### Exercise 11
+
+Polish that scatter plot into a publication-ready chart showing why weather and calendar schedules make short-term electricity demand highly predictable. Overlay smooth LOESS curves without confidence ribbons for `"Working Day"` and `"Weekend or Public Holiday"`, use partial point transparency so dense regions remain legible, format temperature ticks with `°C` suffixes, add an informative title, a subtitle citing concrete GWh levels, clean axis and legend titles, and a caption naming the source and `1,096`-day window (`2012`–`2014`), and apply a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: predictability-drivers-and-case-studies-11
+#| echo: false
+learnr2::question(
+  "Polish that scatter plot into a publication-ready chart showing why weather and calendar schedules make short-term electricity demand highly predictable. Overlay smooth LOESS curves without confidence ribbons for \"Working Day\" and \"Weekend or Public Holiday\", use partial point transparency so dense regions remain legible, format temperature ticks with degree-C suffixes, add an informative title, a subtitle citing concrete GWh levels, clean axis and legend titles, and a caption naming the source and 1,096-day window (2012-2014), and apply a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: predictability-drivers-and-case-studies-11-answer
+#| echo: true
+#| fig-alt: "Polished scatter plot with smooth LOESS curves of daily Victorian electricity demand (GWh) versus Melbourne maximum temperature (degrees Celsius) from 2012 to 2014 for Working Days and Weekends or Public Holidays. Working days consistently exceed weekends and holidays by roughly 35 GWh, with smooth curves dipping near 22 degrees (224 vs 188 GWh) and surging past 35 degrees toward 347 GWh."
+vic_elec |>
+  as_tibble() |>
+  summarize(
+    Demand_GWh = sum(Demand) / 1000,
+    Max_Temp = max(Temperature),
+    Holiday = any(Holiday),
+    .by = Date
+  ) |>
+  mutate(
+    Day_Type = if_else(
+      Holiday | wday(Date, week_start = 1) >= 6,
+      "Weekend or Public Holiday",
+      "Working Day"
+    )
+  ) |>
+  ggplot(aes(x = Max_Temp, y = Demand_GWh, color = Day_Type)) +
+  geom_point(alpha = 0.4, size = 1.6) +
+  geom_smooth(method = "loess", formula = y ~ x, se = FALSE, linewidth = 1.1) +
+  scale_x_continuous(labels = label_number(suffix = "°C")) +
+  scale_color_manual(values = c("Working Day" = "#1b4f72", "Weekend or Public Holiday" = "#d35400")) +
+  theme_minimal() +
+  labs(
+    title = "Victorian Daily Electricity Demand by Maximum Temperature",
+    subtitle = "Working days add ~35 GWh over weekends and holidays while heat above 30°C drives peaks up to 347 GWh",
+    x = "Daily Maximum Melbourne Temperature",
+    y = "Total Daily Demand (GWh)",
+    color = "Calendar Schedule",
+    caption = "Source: Australian Energy Market Operator via fpp3::vic_elec (1,096 days, 2012–2014)"
+  )
+```
+
+###
+
+Because both nonlinear temperature response and the working-day shift remain stable from week to week while weather forecasts are accurate days ahead, short-term models combining calendar indicators and temperature achieve exceptional precision.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Analyze predictability drivers and consulting case studies
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: predictability-drivers-and-case-studies-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Analyze predictability drivers and consulting case studies In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+9c41e2b (HEAD -> main, origin/main) Analyze predictability drivers and consulting case studies
+3a19e07 Initial commit
+```
+
+###
+
+Changing environments do not prevent reliable forecasting—effective models capture *how* trends, seasonal rhythms, and volatility evolve rather than assuming the world stands still.
+
+## Statistical Forecasting and Prediction Intervals
+
+From a statistical standpoint, an unobserved future outcome $y_{T+h}$ conditioned on historical information $\mathcal{I}$ is a *random variable* governed by a *forecast distribution* $y_{T+h} \mid \mathcal{I}$. This section walks through model fitting, out-of-sample evaluation, simulated sample paths, point forecasts $\hat{y}_{T+h \mid T}$, and `80%` and `95%` prediction intervals using quarterly Australian beer production in `aus_production` and international visitor arrivals in `aus_arrivals`.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that filters `aus_production` from `2000 Q1` through `2010 Q2`, selects `Quarter` and `Beer`, and prints the resulting `tsibble`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that filters aus_production from 2000 Q1 through 2010 Q2, selects Quarter and Beer, and prints the resulting tsibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-1-answer
+#| echo: true
+aus_production |>
+  filter(
+    Quarter >= yearquarter("2000 Q1"),
+    Quarter <= yearquarter("2010 Q2")
+  ) |>
+  select(Quarter, Beer)
+```
+
+###
+
+This `42`-quarter series (`[1Q]`) tracks Australian beer output in megaliters from `2000 Q1` (`421` ML) through `2010 Q2`. Pure time series forecasters project this sequence forward from its own trend and seasonal regularity without requiring future values of external economic or marketing variables.
+
+### Exercise 2
+
+Quantify the quarterly seasonal cycle in that `2000 Q1`–`2010 Q2` window before specifying candidate models. Replace the code in that chunk so that it labels each row's quarter-of-year `Qtr` (`"Q1"` through `"Q4"`) and summarizes `n_qtrs`, `mean_ml`, `sd_ml`, `min_ml`, and `max_ml` sorted by `Qtr`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-2
+#| echo: false
+learnr2::question(
+  "Quantify the quarterly seasonal cycle in that 2000 Q1-2010 Q2 window before specifying candidate models. Replace the code in that chunk so that it labels each row's quarter-of-year Qtr (\"Q1\" through \"Q4\") and summarizes n_qtrs, mean_ml, sd_ml, min_ml, and max_ml sorted by Qtr. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-2-answer
+#| echo: true
+aus_production |>
+  filter(
+    Quarter >= yearquarter("2000 Q1"),
+    Quarter <= yearquarter("2010 Q2")
+  ) |>
+  as_tibble() |>
+  mutate(Qtr = paste0("Q", quarter(Quarter))) |>
+  summarize(
+    n_qtrs = n(),
+    mean_ml = mean(Beer),
+    sd_ml = sd(Beer),
+    min_ml = min(Beer),
+    max_ml = max(Beer),
+    .by = Qtr
+  ) |>
+  arrange(Qtr)
+```
+
+###
+
+Australian beer production exhibits tight, repeatable seasonality: `Q4` (pre-summer holiday stocking) averages `486.` megaliters (`454` to `506` ML), nearly `100` ML above the `Q2` autumn-winter trough of `390.` ML (`374` to `408` ML), while within-quarter standard deviations stay narrow between `7.86` and `14.5` ML.
+
+### Exercise 3
+
+Step 4 of a forecasting workflow compares two or more plausible models estimated on historical training data. Replace the code in that chunk so that it trains two models on `Beer` from `2000 Q1` through `2008 Q2` (holding out the final two years for testing)—a seasonal naive benchmark `Seasonal_Naive` that repeats the value from the same quarter one year earlier, and an additive seasonal exponential smoothing model `ETS_Seasonal` with additive error, no trend, and additive seasonality—and generates two-year (`8`-quarter) forecasts. Print the resulting forecast table (`fable`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-3
+#| echo: false
+learnr2::question(
+  "Step 4 of a forecasting workflow compares two or more plausible models estimated on historical training data. Replace the code in that chunk so that it trains two models on Beer from 2000 Q1 through 2008 Q2 (holding out the final two years for testing)—a seasonal naive benchmark Seasonal_Naive that repeats the value from the same quarter one year earlier, and an additive seasonal exponential smoothing model ETS_Seasonal with additive error, no trend, and additive seasonality—and generates two-year (8-quarter) forecasts. Print the resulting forecast table (fable). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-3-answer
+#| echo: true
+aus_production |>
+  filter(
+    Quarter >= yearquarter("2000 Q1"),
+    Quarter <= yearquarter("2008 Q2")
+  ) |>
+  select(Quarter, Beer) |>
+  model(
+    Seasonal_Naive = SNAIVE(Beer),
+    ETS_Seasonal = ETS(Beer ~ error("A") + trend("N") + season("A"))
+  ) |>
+  forecast(h = "2 years")
+```
+
+###
+
+In **fable**, every row of a forecast table stores an entire probability distribution in the `Beer` `<dist>` column alongside `.mean`, the *point forecast* $\hat{y}_{T+h \mid T}$ representing the mean of that conditional distribution given observations through $T = \text{2008 Q2}$.
+
+### Exercise 4
+
+Unpack the `80%` and `95%` prediction intervals from the `ETS_Seasonal` forecast distribution to inspect how forecast uncertainty evolves across the eight-quarter horizon (`2008 Q3` through `2010 Q2`). Replace the code in that chunk so that for `ETS_Seasonal` it extracts `80%` and `95%` intervals, adds horizon index `h` (`1` to `8`) plus interval widths `width_80` and `width_95`, and selects `Quarter`, `h`, `.mean`, the lower and upper bounds, and both widths. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-4
+#| echo: false
+learnr2::question(
+  "Unpack the 80% and 95% prediction intervals from the ETS_Seasonal forecast distribution to inspect how forecast uncertainty evolves across the eight-quarter horizon (2008 Q3 through 2010 Q2). Replace the code in that chunk so that for ETS_Seasonal it extracts 80% and 95% intervals, adds horizon index h (1 to 8) plus interval widths width_80 and width_95, and selects Quarter, h, .mean, the lower and upper bounds, and both widths. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-4-answer
+#| echo: true
+aus_production |>
+  filter(
+    Quarter >= yearquarter("2000 Q1"),
+    Quarter <= yearquarter("2008 Q2")
+  ) |>
+  select(Quarter, Beer) |>
+  model(ETS_Seasonal = ETS(Beer ~ error("A") + trend("N") + season("A"))) |>
+  forecast(h = "2 years") |>
+  hilo(level = c(80, 95)) |>
+  unpack_hilo(c("80%", "95%")) |>
+  as_tibble() |>
+  mutate(
+    h = row_number(),
+    width_80 = `80%_upper` - `80%_lower`,
+    width_95 = `95%_upper` - `95%_lower`
+  ) |>
+  select(
+    Quarter, h, .mean,
+    `80%_lower`, `80%_upper`, width_80,
+    `95%_lower`, `95%_upper`, width_95
+  )
+```
+
+###
+
+At `h = 1` (`2008 Q3`), the point forecast is `405.` ML with an `80%` prediction interval of `[390., 421.]` (`width_80 = 31.1` ML) and a `95%` interval of `[381., 429.]` (`width_95 = 47.5` ML). Because beer production over this decade is stationary seasonal without a drifting trend, uncertainty widens gradually to `width_80 = 32.7` ML and `width_95 = 50.0` ML (`[362., 412.]`) eight quarters ahead in `2010 Q2`.
+
+### Exercise 5
+
+Step 5 of a forecasting task evaluates competing models on genuine post-sample observations that were not used during parameter estimation. Replace the code in that chunk so that it evaluates both two-year forecasts (`Seasonal_Naive` and `ETS_Seasonal` trained through `2008 Q2`) against the actual `2000 Q1`–`2010 Q2` `aus_production` series and selects `.model`, `.type`, `RMSE`, `MAE`, and `MAPE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-5
+#| echo: false
+learnr2::question(
+  "Step 5 of a forecasting task evaluates competing models on genuine post-sample observations that were not used during parameter estimation. Replace the code in that chunk so that it evaluates both two-year forecasts (Seasonal_Naive and ETS_Seasonal trained through 2008 Q2) against the actual 2000 Q1-2010 Q2 aus_production series and selects .model, .type, RMSE, MAE, and MAPE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-5-answer
+#| echo: true
+beer_recent <- aus_production |>
+  filter(
+    Quarter >= yearquarter("2000 Q1"),
+    Quarter <= yearquarter("2010 Q2")
+  ) |>
+  select(Quarter, Beer)
+
+beer_recent |>
+  filter(Quarter <= yearquarter("2008 Q2")) |>
+  model(
+    Seasonal_Naive = SNAIVE(Beer),
+    ETS_Seasonal = ETS(Beer ~ error("A") + trend("N") + season("A"))
+  ) |>
+  forecast(h = "2 years") |>
+  accuracy(beer_recent) |>
+  select(.model, .type, RMSE, MAE, MAPE)
+```
+
+###
+
+Smoothing across multiple years of seasonal quarters pays off on held-out `2008 Q3`–`2010 Q2` test data: `ETS_Seasonal` cuts root mean squared error from `14.6` ML (`Seasonal_Naive`) down to `10.1` ML and lowers mean absolute percentage error (`MAPE`) from `3.12%` to `2.31%`.
+
+### Exercise 6
+
+Horizon uncertainty expands far faster when a time series exhibits a stochastic trend, as in international visitor arrivals to Australia (`aus_arrivals`). Replace the code in that chunk so that it aggregates `aus_arrivals` by calendar `Year` for complete years through `2011` (`1981`–`2011`), summing `Arrivals` across all four origin countries into `Arrivals_M` (in millions), and summarizes `years`, `start_1981`, `peak_m`, `peak_year`, and `end_2011`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-6
+#| echo: false
+learnr2::question(
+  "Horizon uncertainty expands far faster when a time series exhibits a stochastic trend, as in international visitor arrivals to Australia (aus_arrivals). Replace the code in that chunk so that it aggregates aus_arrivals by calendar Year for complete years through 2011 (1981-2011), summing Arrivals across all four origin countries into Arrivals_M (in millions), and summarizes years, start_1981, peak_m, peak_year, and end_2011. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-6-answer
+#| echo: true
+aus_arrivals |>
+  as_tibble() |>
+  mutate(Year = year(Quarter)) |>
+  filter(Year <= 2011) |>
+  summarize(Arrivals_M = sum(Arrivals) / 1e6, .by = Year) |>
+  arrange(Year) |>
+  summarize(
+    years = n(),
+    start_1981 = first(Arrivals_M),
+    peak_m = max(Arrivals_M),
+    peak_year = Year[which.max(Arrivals_M)],
+    end_2011 = last(Arrivals_M)
+  )
+```
+
+###
+
+Across `31` complete years (`1981`–`2011`), annual arrivals from Japan, New Zealand, the United Kingdom, and the United States more than quadrupled from `0.594` million in `1981` to a peak of `2.86` million in `2007`, before easing to `2.57` million in `2011`.
+
+### Exercise 7
+
+Every statistical forecast model defines a probability distribution over *many possible futures* that diverge further as the horizon lengthens. Replace the code in that chunk so that it converts the `1981`–`2011` annual `Arrivals_M` table into a `tsibble` indexed by `Year`, fits an additive-trend exponential smoothing model (`error` `"A"`, `trend` `"A"`, `season` `"N"`), simulates `10` ten-year sample paths (`2012`–`2021`) with random seed `1`, and summarizes `paths`, `min_m`, `median_m`, `max_m`, and `sd_m` of the simulated values `.sim` at `Year == 2012` (`h = 1`) versus `Year == 2021` (`h = 10`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-7
+#| echo: false
+learnr2::question(
+  "Every statistical forecast model defines a probability distribution over many possible futures that diverge further as the horizon lengthens. Replace the code in that chunk so that it converts the 1981-2011 annual Arrivals_M table into a tsibble indexed by Year, fits an additive-trend exponential smoothing model (error \"A\", trend \"A\", season \"N\"), simulates 10 ten-year sample paths (2012-2021) with random seed 1, and summarizes paths, min_m, median_m, max_m, and sd_m of the simulated values .sim at Year == 2012 (h = 1) versus Year == 2021 (h = 10). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-7-answer
+#| echo: true
+set.seed(1)
+aus_arrivals |>
+  index_by(Year = year(Quarter)) |>
+  summarize(Arrivals_M = sum(Arrivals) / 1e6) |>
+  filter(Year <= 2011) |>
+  model(Trend_ETS = ETS(Arrivals_M ~ error("A") + trend("A") + season("N"))) |>
+  generate(h = 10, times = 10) |>
+  as_tibble() |>
+  filter(Year %in% c(2012, 2021)) |>
+  summarize(
+    paths = n(),
+    min_m = min(.sim),
+    median_m = median(.sim),
+    max_m = max(.sim),
+    sd_m = sd(.sim),
+    .by = Year
+  )
+```
+
+###
+
+One year ahead (`2012`), all `10` simulated trajectories stay tightly clustered between `2.49` and `2.87` million arrivals (`sd_m = 0.130` million), whereas ten years ahead (`2021`) the paths fan out from `2.06` to `3.53` million and their standard deviation triples to `0.391` million.
+
+### Exercise 8
+
+Analytical prediction intervals summarize the entire distribution of possible futures without cluttering a table with individual random draws. Replace the code in that chunk so that from the same `1981`–`2011` `Trend_ETS` model it computes `10`-year analytical forecasts (`2012`–`2021`), unpacks `80%` and `95%` intervals, computes `width_95`, and prints `Year`, `.mean`, the `80%` and `95%` bounds, and `width_95` for `2012`, `2016`, and `2021`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-8
+#| echo: false
+learnr2::question(
+  "Analytical prediction intervals summarize the entire distribution of possible futures without cluttering a table with individual random draws. Replace the code in that chunk so that from the same 1981-2011 Trend_ETS model it computes 10-year analytical forecasts (2012-2021), unpacks 80% and 95% intervals, computes width_95, and prints Year, .mean, the 80% and 95% bounds, and width_95 for 2012, 2016, and 2021. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-8-answer
+#| echo: true
+aus_arrivals |>
+  index_by(Year = year(Quarter)) |>
+  summarize(Arrivals_M = sum(Arrivals) / 1e6) |>
+  filter(Year <= 2011) |>
+  model(Trend_ETS = ETS(Arrivals_M ~ error("A") + trend("A") + season("N"))) |>
+  forecast(h = 10) |>
+  hilo(level = c(80, 95)) |>
+  unpack_hilo(c("80%", "95%")) |>
+  as_tibble() |>
+  mutate(width_95 = `95%_upper` - `95%_lower`) |>
+  filter(Year %in% c(2012, 2016, 2021)) |>
+  select(Year, .mean, `80%_lower`, `80%_upper`, `95%_lower`, `95%_upper`, width_95)
+```
+
+###
+
+Because post-2007 arrivals flattened, the point forecast `.mean` hovers near `2.57` million (`2012`) to `2.55` million (`2021`), yet the `95%` prediction interval expands more than fivefold from `0.496` million (`[2.32, 2.82]` in `2012`) to `1.47` million (`[1.82, 3.29]` in `2016`) and `2.74` million (`[1.18, 3.92]` in `2021`).
+
+### Exercise 9
+
+Visualize those ten simulated future trajectories alongside the historical arrivals series to see why forecast uncertainty fans outward over time. Replace the code in that chunk so that with random seed `1`, it plots historical annual `Arrivals_M` (`1981`–`2011`) as a black line and overlays the `10` simulated `Trend_ETS` trajectories (`2012`–`2021`) colored by `.rep` without a legend. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-9
+#| echo: false
+learnr2::question(
+  "Visualize those ten simulated future trajectories alongside the historical arrivals series to see why forecast uncertainty fans outward over time. Replace the code in that chunk so that with random seed 1, it plots historical annual Arrivals_M (1981-2011) as a black line and overlays the 10 simulated Trend_ETS trajectories (2012-2021) colored by .rep without a legend. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-9-answer
+#| echo: true
+#| fig-alt: "Line chart of annual international arrivals to Australia from four origin countries in millions from 1981 to 2011 in black, followed by ten colored simulated future paths from 2012 to 2021. Historical arrivals climb from 0.59 million in 1981 to 2.86 million in 2007 before leveling near 2.57 million in 2011, and the ten simulated futures fan out between 2.06 and 3.53 million by 2021."
+set.seed(1)
+arrivals_annual <- aus_arrivals |>
+  index_by(Year = year(Quarter)) |>
+  summarize(Arrivals_M = sum(Arrivals) / 1e6) |>
+  filter(Year <= 2011)
+
+arrivals_sim <- arrivals_annual |>
+  model(Trend_ETS = ETS(Arrivals_M ~ error("A") + trend("A") + season("N"))) |>
+  generate(h = 10, times = 10)
+
+arrivals_annual |>
+  ggplot(aes(x = Year, y = Arrivals_M)) +
+  geom_line(linewidth = 0.9, color = "black") +
+  geom_line(aes(y = .sim, color = .rep), data = arrivals_sim, alpha = 0.8) +
+  guides(color = "none")
+```
+
+###
+
+Each colored path represents one plausible realization drawn from $y_{T+h} \mid \mathcal{I}$: near-term draws cluster tightly around `2.6` million in `2012`, whereas cumulative random shocks push individual ten-year trajectories anywhere from `2.06` million to `3.53` million by `2021`.
+
+### Exercise 10
+
+Conclude the section with a publication-quality seasonal forecast fan chart of quarterly Australian beer production (`2000 Q1`–`2010 Q2`) projected two years ahead (`2010 Q3`–`2012 Q2`). Replace the code in that chunk so that it fits an additive trend-and-season exponential smoothing model (`error` `"A"`, `trend` `"A"`, `season` `"A"`) to `Beer` over `2000 Q1`–`2010 Q2`, forecasts `"2 years"` ahead, plots historical output together with the point forecasts and `80%` and `95%` prediction intervals, and adds a clear title, a subtitle citing concrete megaliter peaks and `95%` bounds, readable axis and interval legend labels, a data-source caption, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-10
+#| echo: false
+learnr2::question(
+  "Conclude the section with a publication-quality seasonal forecast fan chart of quarterly Australian beer production (2000 Q1-2010 Q2) projected two years ahead (2010 Q3-2012 Q2). Replace the code in that chunk so that it fits an additive trend-and-season exponential smoothing model (error \"A\", trend \"A\", season \"A\") to Beer over 2000 Q1-2010 Q2, forecasts \"2 years\" ahead, plots historical output together with the point forecasts and 80% and 95% prediction intervals, and adds a clear title, a subtitle citing concrete megaliter peaks and 95% bounds, readable axis and interval legend labels, a data-source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-10-answer
+#| echo: true
+#| fig-alt: "Quarterly time series chart of Australian beer production from 2000 Q1 to 2010 Q2 in black with two years of seasonal exponential smoothing forecasts and shaded 80% and 95% prediction intervals through 2012 Q2. The forecasts replicate the sharp Q4 summer spikes near 479 and 478 megaliters and Q2 troughs near 382 and 381 megaliters within narrow 95% intervals roughly 44 to 45 megaliters wide."
+beer_recent <- aus_production |>
+  filter(
+    Quarter >= yearquarter("2000 Q1"),
+    Quarter <= yearquarter("2010 Q2")
+  ) |>
+  select(Quarter, Beer)
+
+beer_recent |>
+  model(ETS_Seasonal = ETS(Beer ~ error("A") + trend("A") + season("A"))) |>
+  forecast(h = "2 years") |>
+  autoplot(beer_recent, level = c(80, 95)) +
+  theme_minimal() +
+  labs(
+    title = "Australian Quarterly Beer Production with Two-Year Seasonal Forecasts",
+    subtitle = "Projected Q4 peaks reach 479 ML in 2010 Q4 (95% PI: 457–501 ML) and 478 ML in 2011 Q4",
+    x = "Quarter",
+    y = "Beer Production (Megaliters)",
+    level = "Prediction Interval",
+    caption = "Source: Australian Bureau of Statistics via fpp3::aus_production (2000 Q1–2010 Q2)"
+  )
+```
+
+###
+
+Shaded `80%` and `95%` prediction ribbons communicate both seasonal timing and forecast precision simultaneously: projected `2010 Q4` output centers at `479.` ML (`95%` interval `457.` to `501.` ML) before dropping to `382.` ML in `2011 Q2` (`95%` interval `360.` to `404.` ML).
+
+### Exercise 11
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Model beer seasonality and visitor forecast intervals
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: statistical-forecasting-and-prediction-intervals-11
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Model beer seasonality and visitor forecast intervals In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+f48d3a1 (HEAD -> main, origin/main) Model beer seasonality and visitor forecast intervals
+9c41e2b Analyze predictability drivers and consulting case studies
+3a19e07 Initial commit
+```
+
+###
+
+Point forecasts $\hat{y}_{T+h \mid T}$ summarize the center of $y_{T+h} \mid \mathcal{I}$, while `80%` and `95%` prediction intervals quantify the uncertainty that decision-makers must plan around at every horizon $h$.
+
+## Summary
+
+This tutorial covered [Chapter 1: Getting Started](https://otexts.com/fpp3/intro.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You have learned what makes future quantities predictable or unpredictable, how forecasting differs from setting targets and operational planning, how the five stages of a forecasting workflow unfold on tidy time series, and how forecast distributions express growing uncertainty through prediction intervals.
+
+For package documentation and vignettes across the **tsibble**, **feasts**, and **fable** workflow, visit the [**tidyverts** project portal](https://tidyverts.org/). For a comprehensive survey of statistical, judgmental, and machine-learning forecasting methods across domains, read Petropoulos et al.'s 2022 encyclopedic review [*Forecasting: theory and practice*](https://doi.org/10.1016/j.ijforecast.2021.11.001) in the *International Journal of Forecasting*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/getting-started/blob/main/analysis.qmd`.
+
+###
+
+Your completed Quarto analysis contrasts highly predictable temperature-driven electricity load in `vic_elec` with unpredictable daily equity movements in `gafa_stock`, structural breaks in `ansett`, and probabilistic forecast intervals on `aus_production` and `aus_arrivals`.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/getting-started/`.
+
+###
+
+Chapters 2 and 3 build directly on Step 3 of the forecasting workflow, introducing seasonal plots, subseries plots, lag scatterplots, autocorrelations, and STL decomposition to diagnose time series structure before modeling.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "getting-started")
+```

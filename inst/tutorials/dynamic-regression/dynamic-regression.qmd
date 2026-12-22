@@ -1,0 +1,1238 @@
+---
+title: "Dynamic Regression Models"
+subtitle: "Combine external predictors with ARIMA error dynamics, compare deterministic and stochastic trends, and forecast with Fourier harmonics and lagged covariates."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 10
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(fpp3)
+library(broom)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 10: Dynamic Regression Models](https://otexts.com/fpp3/dynamic-regression.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn how to estimate linear regressions whose error terms follow an ARIMA process, generate conditional scenario forecasts from macroeconomic and daily electricity series, contrast deterministic and stochastic trend specifications, model complex seasonality with Fourier harmonics, and select lagged predictors using AICc.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `dynamic-regression`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Dynamic Regression Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named dynamic-regression. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Dynamic Regression Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Standard time series regressions incorporate outside covariates while ignoring serial correlation in the disturbances, whereas pure ARIMA specifications capture rich serial correlation while omitting outside covariates. Dynamic regression bridges both worlds by letting the regression disturbance series $\eta_t$ follow an ARIMA process driven by white-noise innovations $\varepsilon_t$.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[fpp3](https://cran.r-project.org/package=fpp3)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads fpp3, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(fpp3)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **fpp3** attaches the tidyverts ecosystem (`tsibble`, `tsibbledata`, `feasts`, and `fable`) along with the chapter's benchmark datasets: `us_change`, `vic_elec`, `aus_airpassengers`, `aus_retail`, and `insurance`.
+
+## Regression with ARIMA errors and forecasting
+
+Estimating a regression model by ordinary least squares when disturbances are serially correlated yields inefficient slope estimates, distorted $t$-statistics, and misleading AICc rankings. This section contrasts ordinary regression against dynamic regression on `us_change`, separates regression disturbances $\eta_t$ from white-noise innovations $\varepsilon_t$, and builds nonlinear weather-driven forecasts for `vic_elec`.
+
+### Exercise 1
+
+Add a chunk to `analysis.qmd` that summarizes `us_change` as a single-row tibble reporting the number of `quarters`, the first and last `Quarter` as character strings, and the sample mean and standard deviation of quarterly percentage changes in `Consumption` and `Income`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-1
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that summarizes us_change as a single-row tibble reporting the number of quarters, the first and last Quarter as character strings, and the sample mean and standard deviation of quarterly percentage changes in Consumption and Income. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-1-answer
+#| echo: true
+us_change |>
+  as_tibble() |>
+  summarise(
+    quarters = n(),
+    first_qtr = as.character(min(Quarter)),
+    last_qtr = as.character(max(Quarter)),
+    mean_cons = mean(Consumption),
+    sd_cons = sd(Consumption),
+    mean_inc = mean(Income),
+    sd_inc = sd(Income)
+  )
+```
+
+###
+
+Across `198` quarters from `1970 Q1` to `2019 Q2`, quarterly percentage growth in US personal `Consumption` (`mean = 0.742`, `sd = 0.638`) and disposable `Income` (`mean = 0.728`, `sd = 0.900`) fluctuates around stable averages, so both series are already stationary without differencing.
+
+### Exercise 2
+
+Replace the code in that chunk so that it fits two models of `Consumption` on `Income` in `us_change`—an ordinary time series linear model named `ols` and an automatic dynamic regression with ARIMA errors named `dyn_reg`—and prints the tidied parameter table. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits two models of Consumption on Income in us_change—an ordinary time series linear model named ols and an automatic dynamic regression with ARIMA errors named dyn_reg—and prints the tidied parameter table. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-2-answer
+#| echo: true
+us_change |>
+  model(
+    ols = TSLM(Consumption ~ Income),
+    dyn_reg = ARIMA(Consumption ~ Income)
+  ) |>
+  tidy()
+```
+
+###
+
+Allowing ARIMA(1,0,2) errors (`ar1 = 0.707`, `ma1 = -0.617`, `ma2 = 0.207`) trims the estimated instantaneous slope on `Income` by more than a quarter, from `0.272` (`t = 5.82`) under `ols` down to `0.198` (`t = 4.27`) under `dyn_reg`, because ordinary least squares misattributes persistent consumption momentum to income.
+
+### Exercise 3
+
+Replace the code in that chunk so that it fits the `ARIMA(1, 0, 2)` dynamic regression of `Consumption` on `Income` (with zero seasonal terms), extracts both `"regression"` residuals ($\hat{\eta}_t$) and `"innovation"` residuals ($\hat{\varepsilon}_t$), and computes each residual series' standard deviation `sd_resid` and lag-1 autocorrelation `lag1_acf`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits the ARIMA(1, 0, 2) dynamic regression of Consumption on Income (with zero seasonal terms), extracts both \"regression\" residuals and \"innovation\" residuals, and computes each residual series' standard deviation sd_resid and lag-1 autocorrelation lag1_acf. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-3-answer
+#| echo: true
+fit_us <- us_change |>
+  model(dyn_reg = ARIMA(Consumption ~ Income + pdq(1, 0, 2) + PDQ(0, 0, 0)))
+
+bind_rows(
+  regression = as_tibble(residuals(fit_us, type = "regression")),
+  innovation = as_tibble(residuals(fit_us, type = "innovation")),
+  .id = "residual_type"
+) |>
+  summarise(
+    sd_resid = sd(.resid),
+    lag1_acf = cor(.resid[-1], .resid[-n()]),
+    .by = residual_type
+  )
+```
+
+###
+
+The regression disturbances $\hat{\eta}_t$ exhibit clear serial dependence (`lag1_acf = 0.202`, `sd_resid = 0.593`), whereas the ARIMA innovation residuals $\hat{\varepsilon}_t$—whose sum of squares maximum likelihood estimation minimizes—have virtually zero lag-1 autocorrelation (`0.00872`) and smaller dispersion (`0.552`).
+
+### Exercise 4
+
+Replace the code in that chunk so that it runs a Ljung-Box portmanteau test at lag `8` on the innovation residuals `.innov` of both `ols` (with `0` ARMA degrees of freedom) and `dyn_reg` (with `3` ARMA degrees of freedom for its one autoregressive and two moving-average coefficients) on `us_change`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it runs a Ljung-Box portmanteau test at lag 8 on the innovation residuals .innov of both ols (with 0 ARMA degrees of freedom) and dyn_reg (with 3 ARMA degrees of freedom for its one autoregressive and two moving-average coefficients) on us_change. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-4-answer
+#| echo: true
+us_fits <- us_change |>
+  model(
+    ols = TSLM(Consumption ~ Income),
+    dyn_reg = ARIMA(Consumption ~ Income + pdq(1, 0, 2) + PDQ(0, 0, 0))
+  )
+
+bind_rows(
+  augment(us_fits |> select(ols)) |> features(.innov, ljung_box, lag = 8, dof = 0),
+  augment(us_fits |> select(dyn_reg)) |> features(.innov, ljung_box, lag = 8, dof = 3)
+)
+```
+
+###
+
+Ordinary regression fails the white-noise diagnostic decisively (`lb_stat = 34.2`, `p = 0.0000367`), whereas the `ARIMA(1, 0, 2)` error specification absorbs that serial dependence (`lb_stat = 5.21`, `p = 0.391`), leaving innovations consistent with white noise.
+
+### Exercise 5
+
+Replace the code in that chunk so that it compares a pure univariate `ARIMA` model of `Consumption` against the `dyn_reg` model on `us_change`, forecasts `8` quarters ahead (`2019 Q3` through `2021 Q2`) with future `Income` set to its historical mean, and summarizes each model's average point forecast `mean_fc` and average 95% prediction interval width `mean_width_95`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it compares a pure univariate ARIMA model of Consumption against the dyn_reg model on us_change, forecasts 8 quarters ahead (2019 Q3 through 2021 Q2) with future Income set to its historical mean, and summarizes each model's average point forecast mean_fc and average 95% prediction interval width mean_width_95. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-5-answer
+#| echo: true
+us_comp <- us_change |>
+  model(
+    univariate = ARIMA(Consumption),
+    dyn_reg = ARIMA(Consumption ~ Income + pdq(1, 0, 2) + PDQ(0, 0, 0))
+  )
+
+us_future <- new_data(us_change, 8) |>
+  mutate(Income = mean(us_change$Income))
+
+forecast(us_comp, new_data = us_future) |>
+  hilo(level = 95) |>
+  unpack_hilo(`95%`) |>
+  as_tibble() |>
+  mutate(width_95 = `95%_upper` - `95%_lower`) |>
+  summarise(
+    mean_fc = mean(.mean),
+    mean_width_95 = mean(width_95),
+    .by = .model
+  )
+```
+
+###
+
+Conditioning on `Income` narrows the average 95% prediction interval from `2.44` percentage points (`univariate`) to `2.29` percentage points (`dyn_reg`), though remember these intervals are conditional on the assumed future `Income` path and omit uncertainty in forecasting `Income` itself.
+
+### Exercise 6
+
+Turn to Victoria's half-hourly electricity dataset `vic_elec`. Replace the code in that chunk so that it filters `vic_elec` to `2014`, aggregates by calendar `Date` to compute daily `Demand` in gigawatt-hours (`Demand` summed and divided by `1000`), daily peak `Temperature`, and whether any half-hour was a `Holiday`, classifies `Day_Type` into `"Holiday"`, `"Weekday"` (Monday through Friday), or `"Weekend"`, and summarizes `days`, `mean_demand`, and `mean_temp` by `Day_Type`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-6
+#| echo: false
+learnr2::question(
+  "Turn to Victoria's half-hourly electricity dataset vic_elec. Replace the code in that chunk so that it filters vic_elec to 2014, aggregates by calendar Date to compute daily Demand in gigawatt-hours (Demand summed and divided by 1000), daily peak Temperature, and whether any half-hour was a Holiday, classifies Day_Type into \"Holiday\", \"Weekday\" (Monday through Friday), or \"Weekend\", and summarizes days, mean_demand, and mean_temp by Day_Type. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-6-answer
+#| echo: true
+vic_daily <- vic_elec |>
+  filter(year(Time) == 2014) |>
+  index_by(Date = date(Time)) |>
+  summarise(
+    Demand = sum(Demand) / 1e3,
+    Temperature = max(Temperature),
+    Holiday = any(Holiday)
+  ) |>
+  mutate(
+    Day_Type = case_when(
+      Holiday ~ "Holiday",
+      wday(Date, week_start = 1) <= 5 ~ "Weekday",
+      TRUE ~ "Weekend"
+    )
+  )
+
+vic_daily |>
+  as_tibble() |>
+  summarise(
+    days = n(),
+    mean_demand = mean(Demand),
+    mean_temp = mean(Temperature),
+    .by = Day_Type
+  )
+```
+
+###
+
+Across the 365 days of 2014, non-holiday weekdays (`251` days) averaged `232` GWh of electricity demand compared with `198` GWh on weekends (`104` days) and `189` GWh on public holidays (`10` days), an industrial and commercial jump of roughly `34` GWh at identical average peak temperatures (`21.2` °C).
+
+### Exercise 7
+
+Replace the code in that chunk so that it fits an automatic dynamic regression named `quad_dyn` of daily `Demand` on linear `Temperature`, squared `Temperature`, and a logical indicator for `Day_Type == "Weekday"` on the 2014 `vic_daily` series, and prints its tidied coefficients. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits an automatic dynamic regression named quad_dyn of daily Demand on linear Temperature, squared Temperature, and a logical indicator for Day_Type == \"Weekday\" on the 2014 vic_daily series, and prints its tidied coefficients. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-7-answer
+#| echo: true
+vic_daily <- vic_elec |>
+  filter(year(Time) == 2014) |>
+  index_by(Date = date(Time)) |>
+  summarise(
+    Demand = sum(Demand) / 1e3,
+    Temperature = max(Temperature),
+    Holiday = any(Holiday)
+  ) |>
+  mutate(
+    Day_Type = case_when(
+      Holiday ~ "Holiday",
+      wday(Date, week_start = 1) <= 5 ~ "Weekday",
+      TRUE ~ "Weekend"
+    )
+  )
+
+vic_daily |>
+  model(
+    quad_dyn = ARIMA(Demand ~ Temperature + I(Temperature^2) + (Day_Type == "Weekday"))
+  ) |>
+  tidy()
+```
+
+###
+
+Automatic selection picks non-seasonal `(2, 1, 2)` and weekly `(2, 0, 0)` ARIMA errors (`6` ARMA terms total) alongside a strongly convex temperature parabola (`-7.61 * Temperature + 0.181 * Temperature^2`, whose minimum demand sits near $-\hat{\beta}_1 / (2\hat{\beta}_2) = 21.0$ °C) and a `+30.4` GWh weekday premium.
+
+### Exercise 8
+
+Replace the code in that chunk so that it fits that quadratic dynamic regression with non-seasonal `(2, 1, 2)` and weekly `(2, 0, 0)` ARIMA errors on `vic_daily`, evaluates both the Ljung-Box test at lag `14` (`dof = 6`) and the innovation standard deviation `sd_innov` across January, February, and May, and prints both tibbles. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits that quadratic dynamic regression with non-seasonal (2, 1, 2) and weekly (2, 0, 0) ARIMA errors on vic_daily, evaluates both the Ljung-Box test at lag 14 (dof = 6) and the innovation standard deviation sd_innov across January, February, and May, and prints both tibbles. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-8-answer
+#| echo: true
+vic_daily <- vic_elec |>
+  filter(year(Time) == 2014) |>
+  index_by(Date = date(Time)) |>
+  summarise(
+    Demand = sum(Demand) / 1e3,
+    Temperature = max(Temperature),
+    Holiday = any(Holiday)
+  ) |>
+  mutate(
+    Day_Type = case_when(
+      Holiday ~ "Holiday",
+      wday(Date, week_start = 1) <= 5 ~ "Weekday",
+      TRUE ~ "Weekend"
+    )
+  )
+
+fit_vic <- vic_daily |>
+  model(
+    quad_dyn = ARIMA(
+      Demand ~ Temperature + I(Temperature^2) + (Day_Type == "Weekday") +
+        pdq(2, 1, 2) + PDQ(2, 0, 0)
+    )
+  )
+
+augment(fit_vic) |> features(.innov, ljung_box, lag = 14, dof = 6)
+
+augment(fit_vic) |>
+  as_tibble() |>
+  mutate(m = month(Date, label = TRUE)) |>
+  filter(m %in% c("Jan", "Feb", "May")) |>
+  summarise(sd_innov = sd(.innov), .by = m)
+```
+
+###
+
+Residual diagnostics flag both lingering autocorrelation (`lb_stat = 28.4`, `p = 0.000404`) and pronounced summer heteroscedasticity—innovation spread in January (`11.5` GWh) and February (`8.85` GWh) is more than double May's (`4.23` GWh)—which can distort prediction interval coverage even when point forecasts remain sensible.
+
+### Exercise 9
+
+Replace the code in that chunk so that it generates `14`-day scenario forecasts (`2015-01-01` to `2015-01-14`, treating New Year's Day `2015-01-01` as a `"Holiday"`) from `fit_vic` under two constant-temperature scenarios—`mild_26C` (`Temperature = 26`) and `hot_35C` (`Temperature = 35`)—and summarizes `mean_demand`, `max_demand`, and `min_demand` for each scenario. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it generates 14-day scenario forecasts (2015-01-01 to 2015-01-14, treating New Year's Day 2015-01-01 as a \"Holiday\") from fit_vic under two constant-temperature scenarios—mild_26C (Temperature = 26) and hot_35C (Temperature = 35)—and summarizes mean_demand, max_demand, and min_demand for each scenario. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-9-answer
+#| echo: true
+vic_daily <- vic_elec |>
+  filter(year(Time) == 2014) |>
+  index_by(Date = date(Time)) |>
+  summarise(
+    Demand = sum(Demand) / 1e3,
+    Temperature = max(Temperature),
+    Holiday = any(Holiday)
+  ) |>
+  mutate(
+    Day_Type = case_when(
+      Holiday ~ "Holiday",
+      wday(Date, week_start = 1) <= 5 ~ "Weekday",
+      TRUE ~ "Weekend"
+    )
+  )
+
+fit_vic <- vic_daily |>
+  model(
+    quad_dyn = ARIMA(
+      Demand ~ Temperature + I(Temperature^2) + (Day_Type == "Weekday") +
+        pdq(2, 1, 2) + PDQ(2, 0, 0)
+    )
+  )
+
+vic_mild <- new_data(vic_daily, 14) |>
+  mutate(
+    Temperature = 26,
+    Holiday = Date == as.Date("2015-01-01"),
+    Day_Type = case_when(
+      Holiday ~ "Holiday",
+      wday(Date, week_start = 1) <= 5 ~ "Weekday",
+      TRUE ~ "Weekend"
+    )
+  )
+
+bind_rows(
+  mild_26C = as_tibble(forecast(fit_vic, new_data = vic_mild)),
+  hot_35C = as_tibble(forecast(fit_vic, new_data = mutate(vic_mild, Temperature = 35))),
+  .id = "scenario"
+) |>
+  summarise(
+    mean_demand = mean(.mean),
+    max_demand = max(.mean),
+    min_demand = min(.mean),
+    .by = scenario
+  )
+```
+
+###
+
+Shifting daily highs from `26` °C to a `35` °C heatwave raises mean forecasted electricity demand by `31` GWh per day (from `187` GWh to `218` GWh, peaking at `237` GWh) due to air-conditioning load on the steep upper arm of the quadratic curve.
+
+### Exercise 10
+
+Replace the code in that chunk with a scatter plot of daily `Demand` against daily maximum `Temperature` in 2014 `vic_daily`, coloring points by `Day_Type` to inspect the nonlinear weather curve and work-week shift. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with a scatter plot of daily Demand against daily maximum Temperature in 2014 vic_daily, coloring points by Day_Type to inspect the nonlinear weather curve and work-week shift. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-10-answer
+#| echo: true
+#| fig-alt: "Scatter plot of 2014 Victoria daily electricity demand in gigawatt-hours against daily maximum temperature in degrees Celsius, colored by Holiday, Weekday, and Weekend. Demand forms an asymmetric U-shape with a trough near 20 to 22 degrees Celsius, rising toward 250 GWh on chilly winter days near 11 degrees and surging past 300 GWh on scorching summer weekdays above 40 degrees, with weekends and holidays shifted roughly 30 GWh below weekdays."
+vic_elec |>
+  filter(year(Time) == 2014) |>
+  index_by(Date = date(Time)) |>
+  summarise(
+    Demand = sum(Demand) / 1e3,
+    Temperature = max(Temperature),
+    Holiday = any(Holiday)
+  ) |>
+  mutate(
+    Day_Type = case_when(
+      Holiday ~ "Holiday",
+      wday(Date, week_start = 1) <= 5 ~ "Weekday",
+      TRUE ~ "Weekend"
+    )
+  ) |>
+  ggplot(aes(x = Temperature, y = Demand, colour = Day_Type)) +
+  geom_point(alpha = 0.8) +
+  labs(
+    x = "Maximum daily temperature (°C)",
+    y = "Electricity demand (GWh)",
+    colour = "Day type"
+  )
+```
+
+###
+
+Heating drives modest demand increases below `18` °C while air conditioning triggers steep spikes above `30` °C, and the parallel vertical separation between weekday and weekend clouds justifies combining an additive weekday indicator with quadratic temperature terms.
+
+### Exercise 11
+
+Replace the code in that chunk with a polished forecast plot displaying observed daily Victoria electricity `Demand` from `2014-10-01` onward together with the 14-day January 2015 dynamic regression forecasts and 80% and 95% prediction intervals under the `26` °C scenario. Include a descriptive title, a subtitle noting the weekly seasonal ARIMA error structure and `26` °C scenario, clear axis labels, a source caption, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with a polished forecast plot displaying observed daily Victoria electricity Demand from 2014-10-01 onward together with the 14-day January 2015 dynamic regression forecasts and 80% and 95% prediction intervals under the 26 °C scenario. Include a descriptive title, a subtitle noting the weekly seasonal ARIMA error structure and 26 °C scenario, clear axis labels, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-11-answer
+#| echo: true
+#| fig-alt: "Time series line chart of daily electricity demand in Victoria from October through December 2014 followed by a 14-day forecast for January 1 to 14, 2015 with shaded 80% and 95% prediction bands. Forecasts start at 161 GWh on the New Year's Day holiday, oscillate weekly between roughly 168 GWh on weekends and 206 GWh on weekdays, and inherit the late-December holiday dip."
+vic_daily <- vic_elec |>
+  filter(year(Time) == 2014) |>
+  index_by(Date = date(Time)) |>
+  summarise(
+    Demand = sum(Demand) / 1e3,
+    Temperature = max(Temperature),
+    Holiday = any(Holiday)
+  ) |>
+  mutate(
+    Day_Type = case_when(
+      Holiday ~ "Holiday",
+      wday(Date, week_start = 1) <= 5 ~ "Weekday",
+      TRUE ~ "Weekend"
+    )
+  )
+
+fit_vic <- vic_daily |>
+  model(
+    quad_dyn = ARIMA(
+      Demand ~ Temperature + I(Temperature^2) + (Day_Type == "Weekday") +
+        pdq(2, 1, 2) + PDQ(2, 0, 0)
+    )
+  )
+
+vic_mild <- new_data(vic_daily, 14) |>
+  mutate(
+    Temperature = 26,
+    Holiday = Date == as.Date("2015-01-01"),
+    Day_Type = case_when(
+      Holiday ~ "Holiday",
+      wday(Date, week_start = 1) <= 5 ~ "Weekday",
+      TRUE ~ "Weekend"
+    )
+  )
+
+forecast(fit_vic, new_data = vic_mild) |>
+  autoplot(vic_daily |> filter(Date >= as.Date("2014-10-01"))) +
+  theme_minimal() +
+  labs(
+    title = "Victoria Daily Electricity Demand: Scenario Forecast for Early January 2015",
+    subtitle = "Quadratic temperature dynamic regression with weekly seasonal ARIMA errors assuming 26 °C highs",
+    x = "Date",
+    y = "Daily Electricity Demand (GWh)",
+    caption = "Source: tsibbledata::vic_elec (aggregated to daily totals, October–December 2014 shown)"
+  )
+```
+
+###
+
+Because the ARIMA error model includes first differencing (`d = 1`) and weekly seasonal autoregression, the January 2015 trajectory smoothly continues the late-December summer-vacation dip (`161` GWh on New Year's Day, rising to `206` GWh on the second workweek) while preserving weekday-weekend cycles.
+
+### Exercise 12
+
+Render `analysis.qmd` to verify the page builds cleanly. Commit your changes with a descriptive message such as:
+
+```default
+Add dynamic regression diagnostics and Victoria electricity forecasts
+```
+
+Push to GitHub. In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: regression-with-arima-errors-and-forecasting-12
+#| echo: false
+learnr2::question(
+  "Render analysis.qmd to verify the page builds cleanly. Commit your changes with a descriptive message such as: Add dynamic regression diagnostics and Victoria electricity forecasts Push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+a4c91e2 Add dynamic regression diagnostics and Victoria electricity forecasts
+7b10d3f Load fpp3, broom, and scales in setup chunk
+19e2f80 Initial commit with analysis.qmd and .gitignore
+```
+
+###
+
+In operational electricity forecasting, analysts pair dynamic regressions with ensemble meteorological forecasts rather than fixed temperature scenarios so weather uncertainty propagates into the demand distribution.
+
+## Trends, harmonic terms, and lagged predictors
+
+Dynamic regression generalizes beyond contemporaneous covariates in three major ways: contrasting stationary deterministic trends (`d = 0`) with differenced stochastic trends (`d = 1`), capturing smooth or multi-frequency seasonality with Fourier sine-cosine pairs, and estimating delayed policy or marketing effects with lagged predictors.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that fits two trend specifications to annual Australian carrier volume `Passengers` (in millions, `1970`–`2016`) in `aus_airpassengers`—a `deterministic` linear trend with stationary `d = 0` ARMA errors and a `stochastic` trend with `d = 1` differencing—and prints the tidied coefficients. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that fits two trend specifications to annual Australian carrier volume Passengers (in millions, 1970–2016) in aus_airpassengers—a deterministic linear trend with stationary d = 0 ARMA errors and a stochastic trend with d = 1 differencing—and prints the tidied coefficients. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-1-answer
+#| echo: true
+aus_airpassengers |>
+  model(
+    deterministic = ARIMA(Passengers ~ 1 + trend() + pdq(d = 0)),
+    stochastic = ARIMA(Passengers ~ pdq(d = 1))
+  ) |>
+  tidy()
+```
+
+###
+
+Both models estimate virtually identical historical growth of `1.42` million passengers per year (`1.415` under `deterministic` with `ar1 = 0.956`, versus `1.419` drift under the `ARIMA(0, 1, 0)` random walk with drift in `stochastic`), yet their error assumptions differ fundamentally.
+
+### Exercise 2
+
+Replace the code in that chunk so that it forecasts `20` years ahead (`2017`–`2036`) from both `deterministic` and `stochastic` models on `aus_airpassengers`, unpacks the 95% prediction intervals, and filters to `Year` values `2021`, `2026`, and `2036` showing `.model`, `Year`, `.mean`, lower and upper bounds, and `width_95`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it forecasts 20 years ahead (2017–2036) from both deterministic and stochastic models on aus_airpassengers, unpacks the 95% prediction intervals, and filters to Year values 2021, 2026, and 2036 showing .model, Year, .mean, lower and upper bounds, and width_95. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-2-answer
+#| echo: true
+aus_airpassengers |>
+  model(
+    deterministic = ARIMA(Passengers ~ 1 + trend() + pdq(d = 0)),
+    stochastic = ARIMA(Passengers ~ pdq(d = 1))
+  ) |>
+  forecast(h = 20) |>
+  hilo(level = 95) |>
+  unpack_hilo(`95%`) |>
+  as_tibble() |>
+  mutate(width_95 = `95%_upper` - `95%_lower`) |>
+  filter(Year %in% c(2021, 2026, 2036)) |>
+  select(.model, Year, .mean, `95%_lower`, `95%_upper`, width_95)
+```
+
+###
+
+Because stationary `AR(1)` errors mean-revert toward a fixed trend line, the `deterministic` 95% interval width levels off (`16.8` million in `2021` to `25.5` million in `2036`), whereas non-stationary `stochastic` errors accumulate variance with horizon $h$, widening to `36.2` million by `2036` (`82.9` to `119.1` million) and providing safer long-run uncertainty bounds.
+
+### Exercise 3
+
+Turn to dynamic harmonic regression for seasonal series. Replace the code in that chunk so that it filters `aus_retail` to `"Cafes, restaurants and takeaway food services"` for years `2004` through `2018`, totals monthly `Turnover` across Australian states in billions of Australian dollars (monthly state turnover summed and divided by `1000`), and summarizes the count of `months` along with `min_turn`, `median_turn`, and `max_turn`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-3
+#| echo: false
+learnr2::question(
+  "Turn to dynamic harmonic regression for seasonal series. Replace the code in that chunk so that it filters aus_retail to \"Cafes, restaurants and takeaway food services\" for years 2004 through 2018, totals monthly Turnover across Australian states in billions of Australian dollars (monthly state turnover summed and divided by 1000), and summarizes the count of months along with min_turn, median_turn, and max_turn. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-3-answer
+#| echo: true
+aus_cafe <- aus_retail |>
+  filter(
+    Industry == "Cafes, restaurants and takeaway food services",
+    year(Month) %in% 2004:2018
+  ) |>
+  summarise(Turnover = sum(Turnover) / 1e3)
+
+aus_cafe |>
+  as_tibble() |>
+  summarise(
+    months = n(),
+    min_turn = min(Turnover),
+    median_turn = median(Turnover),
+    max_turn = max(Turnover)
+  )
+```
+
+###
+
+Over the `180` months from January 2004 through December 2018, national dining-out turnover more than doubled from `1.66` billion AUD to `4.28` billion AUD (`median = 2.74` billion AUD), with seasonal swing amplitude expanding proportionally with the level.
+
+### Exercise 4
+
+Replace the code in that chunk so that it fits five dynamic harmonic regressions to natural-logged `Turnover` on `aus_cafe` using `1`, `2`, `4`, `5`, and `6` Fourier sine-cosine pairs (`K1`, `K2`, `K4`, `K5`, and `K6`) with seasonal ARIMA terms turned off (`0, 0, 0`), and ranks the models from lowest to highest `AICc` alongside `sigma2`, `log_lik`, and `BIC`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits five dynamic harmonic regressions to natural-logged Turnover on aus_cafe using 1, 2, 4, 5, and 6 Fourier sine-cosine pairs (K1, K2, K4, K5, and K6) with seasonal ARIMA terms turned off (0, 0, 0), and ranks the models from lowest to highest AICc alongside sigma2, log_lik, and BIC. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-4-answer
+#| echo: true
+aus_cafe <- aus_retail |>
+  filter(
+    Industry == "Cafes, restaurants and takeaway food services",
+    year(Month) %in% 2004:2018
+  ) |>
+  summarise(Turnover = sum(Turnover) / 1e3)
+
+aus_cafe |>
+  model(
+    K1 = ARIMA(log(Turnover) ~ fourier(K = 1) + PDQ(0, 0, 0)),
+    K2 = ARIMA(log(Turnover) ~ fourier(K = 2) + PDQ(0, 0, 0)),
+    K4 = ARIMA(log(Turnover) ~ fourier(K = 4) + PDQ(0, 0, 0)),
+    K5 = ARIMA(log(Turnover) ~ fourier(K = 5) + PDQ(0, 0, 0)),
+    K6 = ARIMA(log(Turnover) ~ fourier(K = 6) + PDQ(0, 0, 0))
+  ) |>
+  glance() |>
+  select(.model, sigma2, log_lik, AICc, BIC) |>
+  arrange(AICc)
+```
+
+###
+
+Adding higher harmonics sharpens the monthly seasonal profile and slashes `AICc` from `-615` (`K1`) and `-818` (`K4`) down to `-917` (`K5`) and `-918` (`K6`, the saturated ceiling for period $m = 12$ since $K \le m/2$), while simplifying the non-seasonal error process all the way to `ARIMA(0, 1, 1)`.
+
+### Exercise 5
+
+Now examine lagged predictors in `insurance`, which tracks monthly US insurance `Quotes` and television advertising expenditure `TVadverts`. Replace the code in that chunk so that it summarizes the number of `months`, first and last `Month` as character strings, means and standard deviations of `Quotes` and `TVadverts`, and their contemporaneous correlation `r`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-5
+#| echo: false
+learnr2::question(
+  "Now examine lagged predictors in insurance, which tracks monthly US insurance Quotes and television advertising expenditure TVadverts. Replace the code in that chunk so that it summarizes the number of months, first and last Month as character strings, means and standard deviations of Quotes and TVadverts, and their contemporaneous correlation r. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-5-answer
+#| echo: true
+insurance |>
+  as_tibble() |>
+  summarise(
+    months = n(),
+    first_mo = as.character(min(Month)),
+    last_mo = as.character(max(Month)),
+    mean_quotes = mean(Quotes),
+    sd_quotes = sd(Quotes),
+    mean_tv = mean(TVadverts),
+    sd_tv = sd(TVadverts),
+    r = cor(Quotes, TVadverts)
+  )
+```
+
+###
+
+Across `40` months from `2002 Jan` to `2005 Apr`, monthly `Quotes` (`mean = 13.6`, `sd = 2.40`) and `TVadverts` (`mean = 8.18`, `sd = 1.32`) move closely together ($r = 0.930$), raising the question of whether past months' advertising carries additional delayed impact.
+
+### Exercise 6
+
+To compare lag lengths fairly with `AICc`, every candidate model must be estimated on the exact same rows. Replace the code in that chunk so that it sets the first three values of `Quotes` in `insurance` to `NA` (keeping months `4` through `40`), fits stationary dynamic regressions (`d = 0`, zero seasonal terms) `lag0` through `lag3` containing up to three monthly lags of `TVadverts`, and compares `sigma2`, `log_lik`, `AIC`, `AICc`, and `BIC`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-6
+#| echo: false
+learnr2::question(
+  "To compare lag lengths fairly with AICc, every candidate model must be estimated on the exact same rows. Replace the code in that chunk so that it sets the first three values of Quotes in insurance to NA (keeping months 4 through 40), fits stationary dynamic regressions (d = 0, zero seasonal terms) lag0 through lag3 containing up to three monthly lags of TVadverts, and compares sigma2, log_lik, AIC, AICc, and BIC. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-6-answer
+#| echo: true
+insurance |>
+  mutate(Quotes = c(NA, NA, NA, Quotes[4:40])) |>
+  model(
+    lag0 = ARIMA(Quotes ~ pdq(d = 0) + PDQ(0, 0, 0) + TVadverts),
+    lag1 = ARIMA(Quotes ~ pdq(d = 0) + PDQ(0, 0, 0) + TVadverts + lag(TVadverts)),
+    lag2 = ARIMA(Quotes ~ pdq(d = 0) + PDQ(0, 0, 0) + TVadverts + lag(TVadverts) + lag(TVadverts, 2)),
+    lag3 = ARIMA(Quotes ~ pdq(d = 0) + PDQ(0, 0, 0) + TVadverts + lag(TVadverts) + lag(TVadverts, 2) + lag(TVadverts, 3))
+  ) |>
+  glance() |>
+  select(.model, sigma2, log_lik, AIC, AICc, BIC)
+```
+
+###
+
+On the common 37-month window, `lag1` achieves the lowest `AICc` (`59.9`) and `BIC` (`66.5`), beating contemporaneous-only `lag0` (`AICc = 68.3`) by `8.4` points while showing that second and third monthly lags (`62.6` and `65.0`) add penalty without improving fit.
+
+### Exercise 7
+
+Once the lag order is chosen, refit the winning specification on all available observations. Replace the code in that chunk so that it estimates `lag1` (`Quotes` on current and 1-month-lagged `TVadverts` with `d = 0` and zero seasonal terms) on the full `insurance` dataset and prints its tidied parameter estimates. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-7
+#| echo: false
+learnr2::question(
+  "Once the lag order is chosen, refit the winning specification on all available observations. Replace the code in that chunk so that it estimates lag1 (Quotes on current and 1-month-lagged TVadverts with d = 0 and zero seasonal terms) on the full insurance dataset and prints its tidied parameter estimates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-7-answer
+#| echo: true
+insurance |>
+  model(
+    lag1 = ARIMA(Quotes ~ pdq(d = 0) + PDQ(0, 0, 0) + TVadverts + lag(TVadverts))
+  ) |>
+  tidy()
+```
+
+###
+
+Re-estimating across months `2` through `40` selects `ARIMA(1, 0, 2)` errors (`ar1 = 0.512`, `ma1 = 0.917`, `ma2 = 0.459`): each extra unit of `TVadverts` boosts `Quotes` by `1.25` in the same month (`p = 4.38e-23`) plus a statistically significant carry-over of `0.146` in the following month (`p = 0.00880`).
+
+### Exercise 8
+
+Replace the code in that chunk so that it checks the innovation residuals `.innov` of that full-sample `ARIMA(1, 0, 2)` `lag1` model on `insurance` using a Ljung-Box test at lag `8` (`dof = 3`), and also summarizes the non-missing mean and standard deviation of `.innov`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it checks the innovation residuals .innov of that full-sample ARIMA(1, 0, 2) lag1 model on insurance using a Ljung-Box test at lag 8 (dof = 3), and also summarizes the non-missing mean and standard deviation of .innov. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-8-answer
+#| echo: true
+fit_ins <- insurance |>
+  model(
+    lag1 = ARIMA(Quotes ~ pdq(1, 0, 2) + PDQ(0, 0, 0) + TVadverts + lag(TVadverts))
+  )
+
+augment(fit_ins) |> features(.innov, ljung_box, lag = 8, dof = 3)
+
+augment(fit_ins) |>
+  as_tibble() |>
+  summarise(
+    mean_innov = mean(.innov, na.rm = TRUE),
+    sd_innov = sd(.innov, na.rm = TRUE)
+  )
+```
+
+###
+
+The innovation series is centered near zero (`mean_innov = -0.00761`, `sd_innov = 0.440`) and shows no remaining autocorrelation (`lb_stat = 1.72` on `5` residual degrees of freedom, `p = 0.886`).
+
+### Exercise 9
+
+Replace the code in that chunk so that it forecasts `Quotes` for `12` months ahead (`2005 May` to `2006 Apr`) from `fit_ins` under two permanent monthly advertising budgets—`budget_8` (`TVadverts = 8`) and `budget_10` (`TVadverts = 10`)—and prints `.mean` for `2005 May`, `2005 Jun`, and `2006 Apr` under each scenario. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it forecasts Quotes for 12 months ahead (2005 May to 2006 Apr) from fit_ins under two permanent monthly advertising budgets—budget_8 (TVadverts = 8) and budget_10 (TVadverts = 10)—and prints .mean for 2005 May, 2005 Jun, and 2006 Apr under each scenario. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-9-answer
+#| echo: true
+fit_ins <- insurance |>
+  model(
+    lag1 = ARIMA(Quotes ~ pdq(1, 0, 2) + PDQ(0, 0, 0) + TVadverts + lag(TVadverts))
+  )
+
+bind_rows(
+  budget_8 = as_tibble(forecast(fit_ins, new_data = new_data(insurance, 12) |> mutate(TVadverts = 8))),
+  budget_10 = as_tibble(forecast(fit_ins, new_data = new_data(insurance, 12) |> mutate(TVadverts = 10))),
+  .id = "scenario"
+) |>
+  filter(Month %in% yearmonth(c("2005 May", "2005 Jun", "2006 Apr"))) |>
+  select(scenario, Month, TVadverts, .mean)
+```
+
+###
+
+Raising monthly advertising by `2` units lifts forecasted `Quotes` by `2.51` (`2 * 1.253`) immediately in `2005 May` (`15.5` vs `13.0`, since both scenarios share April 2005's actual lagged ad spend) and by the full long-run multiplier `2.80` (`2 * (1.253 + 0.146)`) from `2005 Jun` onward (`15.8` vs `13.0`, converging to `16.1` vs `13.3` by `2006 Apr`).
+
+### Exercise 10
+
+Return to `aus_airpassengers` and replace the code in that chunk with a side-by-side comparison plot overlaying `20`-year forecasts and 95% prediction intervals from both the `deterministic` and `stochastic` trend models on the historical 1970–2016 passenger series. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-10
+#| echo: false
+learnr2::question(
+  "Return to aus_airpassengers and replace the code in that chunk with a side-by-side comparison plot overlaying 20-year forecasts and 95% prediction intervals from both the deterministic and stochastic trend models on the historical 1970–2016 passenger series. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-10-answer
+#| echo: true
+#| fig-alt: "Line chart of annual Australian air carrier passengers from 1970 to 2016 rising from roughly 7 million to 73 million, overlaid with 20-year forecasts through 2036 from deterministic and stochastic trend models with 95% prediction bands. Both point forecasts climb near 98 to 101 million by 2036, while the stochastic band fans out much wider than the deterministic band."
+aus_airpassengers |>
+  model(
+    Deterministic = ARIMA(Passengers ~ 1 + trend() + pdq(d = 0)),
+    Stochastic = ARIMA(Passengers ~ pdq(d = 1))
+  ) |>
+  forecast(h = 20) |>
+  autoplot(aus_airpassengers, level = 95, alpha = 0.55) +
+  labs(
+    title = "Australian Air Passengers: Deterministic vs. Stochastic Trend Forecasts",
+    x = "Year",
+    y = "Passengers (millions)",
+    colour = "Trend model",
+    fill = "Trend model"
+  )
+```
+
+###
+
+Visualizing both bands on one canvas makes the structural difference unmistakable: `Deterministic` treats historical departures from the line as temporary `AR(1)` detours, whereas `Stochastic` allows the underlying trend level and slope trajectory to wander permanently over multi-decade horizons.
+
+### Exercise 11
+
+Replace the code in that chunk with a polished forecast plot of `insurance` `Quotes` (`2002 Jan` to `2005 Apr`) and `12`-month forecasts (`2005 May` to `2006 Apr`) with 80% and 95% prediction intervals from `fit_ins` assuming future `TVadverts = 8` units per month. Add a clear title, a subtitle citing the contemporaneous (`1.25`) and 1-month lagged (`0.15`) advertising effects and `ARIMA(1,0,2)` errors, informative axis labels, a source caption, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with a polished forecast plot of insurance Quotes (2002 Jan to 2005 Apr) and 12-month forecasts (2005 May to 2006 Apr) with 80% and 95% prediction intervals from fit_ins assuming future TVadverts = 8 units per month. Add a clear title, a subtitle citing the contemporaneous (1.25) and 1-month lagged (0.15) advertising effects and ARIMA(1,0,2) errors, informative axis labels, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-11-answer
+#| echo: true
+#| fig-alt: "Monthly time series plot of US insurance quotations from January 2002 to April 2005 oscillating between 9 and 18 units, followed by a 12-month forecast through April 2006 with shaded 80% and 95% prediction intervals under a constant future advertising spend of 8 units. Point forecasts settle swiftly around 13.0 to 13.3 quotes per month with stationary prediction bands spanning roughly 11.9 to 14.7 at the 95% level."
+fit_ins <- insurance |>
+  model(
+    lag1 = ARIMA(Quotes ~ pdq(1, 0, 2) + PDQ(0, 0, 0) + TVadverts + lag(TVadverts))
+  )
+
+ins_future <- new_data(insurance, 12) |>
+  mutate(TVadverts = 8)
+
+forecast(fit_ins, new_data = ins_future) |>
+  autoplot(insurance) +
+  theme_minimal() +
+  labs(
+    title = "Monthly US Insurance Quotations Forecast Under Steady Advertising",
+    subtitle = "Lag-1 dynamic regression (1.25 current + 0.15 prior-month TV effect) with ARIMA(1,0,2) errors at TVadverts = 8",
+    x = "Month",
+    y = "Monthly Insurance Quotations",
+    caption = "Source: fpp3::insurance (40 historical months, January 2002 – April 2005)"
+  )
+```
+
+###
+
+Because both `Quotes` (conditional on advertising) and the `ARIMA(1, 0, 2)` error process are stationary (`d = 0`), holding future `TVadverts` steady at `8` causes the point forecast to converge within a few months toward `13.3` and the 95% prediction interval width to stabilize rather than diverge.
+
+### Exercise 12
+
+Render `analysis.qmd` and confirm all sections look clean in Live Server. Commit your work with a descriptive message such as:
+
+```default
+Complete trend, Fourier harmonic, and lagged-predictor forecasts
+```
+
+Push to GitHub. In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: trends-harmonic-terms-and-lagged-predictors-12
+#| echo: false
+learnr2::question(
+  "Render analysis.qmd and confirm all sections look clean in Live Server. Commit your work with a descriptive message such as: Complete trend, Fourier harmonic, and lagged-predictor forecasts Push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+f83b219 Complete trend, Fourier harmonic, and lagged-predictor forecasts
+a4c91e2 Add dynamic regression diagnostics and Victoria electricity forecasts
+7b10d3f Load fpp3, broom, and scales in setup chunk
+```
+
+###
+
+Combining exogenous domain variables—calendar schedules, meteorological curves, smooth Fourier harmonics, or lagged marketing budgets—with stationary ARMA error terms gives forecasters causal interpretability without sacrificing valid time series inference.
+
+## Summary
+
+This tutorial covered [Chapter 10: Dynamic Regression Models](https://otexts.com/fpp3/dynamic-regression.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You have learned how to estimate regressions with ARIMA errors in **fable**, separate autocorrelated regression disturbances from white-noise innovations, produce conditional scenario forecasts, choose between deterministic and stochastic trends, model seasonality with Fourier harmonics, and select lagged predictors on matched estimation windows using AICc.
+
+For software details on specifying exogenous regressors, special `fourier` harmonics, and `pdq` constraints in R, consult the official **[fable package reference and vignettes](https://fable.tidyverts.org/)**. For the classical transfer-function theory generalizing lagged-predictor dynamic regression, see Box, Jenkins, Reinsel, and Ljung's [*Time Series Analysis: Forecasting and Control*](https://www.wiley.com/en-us/Time+Series+Analysis%3A+Forecasting+and+Control%2C+5th+Edition-p-9781118675021) (5th edition, Wiley).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/dynamic-regression/blob/main/analysis.qmd`.
+
+###
+
+Whenever non-stationary series enter a dynamic regression, `ARIMA` differences both the response and every covariate together—producing a regression in differences with stationary ARMA errors—so spurious regressions between unrelated trending variables are avoided.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/dynamic-regression/`.
+
+###
+
+Always interpret prediction intervals from dynamic regressions as conditional on the assumed future predictor trajectories, unless you explicitly propagate predictor forecast uncertainty through joint simulation.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "dynamic-regression")
+```

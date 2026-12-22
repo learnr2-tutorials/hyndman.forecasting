@@ -1,0 +1,1139 @@
+---
+title: "Time Series Graphics"
+subtitle: "Temporal index and key structures, seasonal and subseries plots, scatterplots, lag plots, autocorrelation, and white noise."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 2
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(fpp3)
+library(scales)
+library(patchwork)
+library(GGally)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 2: Time Series Graphics](https://otexts.com/fpp3/graphics.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn how temporal indexes and disaggregating keys organize tidy time series objects, how time plots alongside seasonal and subseries displays separate trend from calendar cycles, and how scatterplots, lag plots, and correlograms distinguish serial dependence from white noise.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `time-series-graphics`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Time Series Graphics"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named time-series-graphics. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Time Series Graphics\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Visualizing data chronologically is the indispensable starting step in any forecasting workflow because charts expose trends, calendar cycles, structural breaks, and recording anomalies that predictive models must accommodate.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[fpp3](https://cran.r-project.org/package=fpp3)**, **[scales](https://scales.r-lib.org/)**, **[patchwork](https://patchwork.data-imaginist.com/)**, and **[GGally](https://ggobi.github.io/ggally/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads fpp3, scales, patchwork, and GGally, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(fpp3)
+library(scales)
+library(patchwork)
+library(GGally)
+```
+
+###
+
+Attaching **fpp3** loads the tidy time series ecosystem—including **[tsibble](https://tsibble.tidyverts.org/)**, **[tsibbledata](https://tsibbledata.tidyverts.org/)**, **[feasts](https://feasts.tidyverts.org/)**, **[fable](https://fable.tidyverts.org/)**, and **[tidyverse](https://www.tidyverse.org/)**—alongside all empirical benchmark datasets used throughout the book.
+
+### Exercise 3
+
+In the R Terminal, run `?PBS`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "In the R Terminal, run ?PBS. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+Description:
+
+     ‘PBS’ is a monthly ‘tsibble’ with two values:
+
+       Scripts:  Total number of scripts
+       Cost:     Cost of the scripts in $AUD
+
+Format:
+
+     Time series of class ‘tsibble’
+
+Details:
+
+     The data is disaggregated using four keys:
+
+       Concession:  Concessional scripts are given to pensioners, unemployed, dependents, and other card holders
+       Type:        Co-payments are made until an individual's script expenditure hits a threshold ($290.00 for concession, $1141.80 otherwise). Safety net subsidies are provided to individuals exceeding this amount.
+       ATC1:        Anatomical Therapeutic Chemical index (level 1)
+       ATC2:        Anatomical Therapeutic Chemical index (level 2)
+
+Source:
+
+     Medicare Australia
+```
+
+###
+
+Medicare Australia's `PBS` dataset tracks monthly prescription counts (`Scripts`) and Australian dollar expenditure (`Cost`) across four disaggregating keys (`Concession`, `Type`, `ATC1`, and `ATC2`), including annual co-payment thresholds (`\$290.00` concessional and `\$1,141.80` general) that strongly shape year-end purchasing behavior.
+
+## Tsibbles, Time Plots, and Seasonal Graphics
+
+Before plotting temporal patterns, observations must be stored in an index-aware table that knows the observation interval and which categorical columns uniquely identify separate series. This section builds and aggregates `tsibble` tables across `olympic_running`, `PBS`, `ansett`, `vic_elec`, and `tourism`, then progresses from basic time plots to multi-period seasonal and subseries displays.
+
+### Exercise 1
+
+Add a chunk to `analysis.qmd` that builds a six-row table with `Month` strings `"2022 Jan"` through `"2022 Jun"` and `Ridership` counts `142`, `135`, `158`, `164`, `171`, and `189`, converts `Month` to a monthly time index, turns the table into a `tsibble` indexed by `Month`, and prints it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-1
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that builds a six-row table with Month strings \"2022 Jan\" through \"2022 Jun\" and Ridership counts 142, 135, 158, 164, 171, and 189, converts Month to a monthly time index, turns the table into a tsibble indexed by Month, and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-1-answer
+#| echo: true
+tibble(
+  Month = c("2022 Jan", "2022 Feb", "2022 Mar", "2022 Apr", "2022 May", "2022 Jun"),
+  Ridership = c(142, 135, 158, 164, 171, 189)
+) |>
+  mutate(Month = yearmonth(Month)) |>
+  as_tsibble(index = Month)
+```
+
+###
+
+A *tsibble* pairs measurement columns with a dedicated *index* column recording observation times, and the `[1M]` badge in the header confirms regular one-month spacing. Sub-annual measurements rely on explicit calendar classes—quarterly, monthly, weekly, daily, or sub-daily timestamps—so plotting and modeling tools detect seasonal periods automatically.
+
+### Exercise 2
+
+Multiple series can coexist inside one `tsibble` when uniquely identified by *key* columns. Replace the code in that chunk so that it summarizes `olympic_running` for every `Length` and `Sex` combination, reporting total `events`, `missing_years` where `Time` is `NA`, and `fastest_sec` (minimum non-missing winning `Time`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-2
+#| echo: false
+learnr2::question(
+  "Multiple series can coexist inside one tsibble when uniquely identified by key columns. Replace the code in that chunk so that it summarizes olympic_running for every Length and Sex combination, reporting total events, missing_years where Time is NA, and fastest_sec (minimum non-missing winning Time). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-2-answer
+#| echo: true
+olympic_running |>
+  as_tibble() |>
+  summarize(
+    events = n(),
+    missing_years = sum(is.na(Time)),
+    fastest_sec = min(Time, na.rm = TRUE),
+    .by = c(Length, Sex)
+  )
+```
+
+###
+
+Two keys (`Length` and `Sex`) partition the 312 rows of `olympic_running` into `14` distinct quadrennial `[4Y]` series, with men's 100-meter races spanning `31` Olympic editions down to `9.63` seconds (`10.5` seconds for women) and `3` missing editions during World War I and World War II cancellations.
+
+### Exercise 3
+
+Standard data-wrangling verbs preserve temporal index structure automatically when aggregating across keys. Replace the code in that chunk so that it filters `PBS` to antidiabetic medications (`ATC2 == "A10"`), sums monthly `Scripts` and dollar `Cost` (`TotalC`) across concession and payment keys, adds `Cost_Millions` (`TotalC` divided by one million), and prints the resulting monthly `tsibble`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-3
+#| echo: false
+learnr2::question(
+  "Standard data-wrangling verbs preserve temporal index structure automatically when aggregating across keys. Replace the code in that chunk so that it filters PBS to antidiabetic medications (ATC2 == \"A10\"), sums monthly Scripts and dollar Cost (TotalC) across concession and payment keys, adds Cost_Millions (TotalC divided by one million), and prints the resulting monthly tsibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-3-answer
+#| echo: true
+PBS |>
+  filter(ATC2 == "A10") |>
+  summarise(
+    Scripts = sum(Scripts),
+    TotalC = sum(Cost)
+  ) |>
+  mutate(Cost_Millions = TotalC / 1e6)
+```
+
+###
+
+Summing across `Concession` and `Type` collapses the four `A10` series into a single 204-month `tsibble` running from July 1991 (`\$3.53` million across `113,347` scripts) through June 2008 (`\$19.4` million), keeping the required `Month` index intact without manual grouping by date.
+
+### Exercise 4
+
+Real operational series frequently contain structural disruptions alongside seasonal swings. Replace the code in that chunk so that it filters `ansett` to the Melbourne–Sydney corridor (`Airports == "MEL-SYD"`) and calculates total `weeks`, `zero_weeks` (`Passengers == 0`), `mean_pax`, and `max_pax` for each cabin `Class`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-4
+#| echo: false
+learnr2::question(
+  "Real operational series frequently contain structural disruptions alongside seasonal swings. Replace the code in that chunk so that it filters ansett to the Melbourne–Sydney corridor (Airports == \"MEL-SYD\") and calculates total weeks, zero_weeks (Passengers == 0), mean_pax, and max_pax for each cabin Class. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-4-answer
+#| echo: true
+ansett |>
+  filter(Airports == "MEL-SYD") |>
+  as_tibble() |>
+  summarize(
+    weeks = n(),
+    zero_weeks = sum(Passengers == 0),
+    mean_pax = mean(Passengers),
+    max_pax = max(Passengers),
+    .by = Class
+  )
+```
+
+###
+
+All three cabin classes on the Melbourne–Sydney route experienced `7` zero-passenger weeks during the 1989 national pilots' industrial dispute, while Economy averaged `21,508` weekly travelers (peaking at `32,468`) amid recurring New Year holiday dips and a 1992 cabin trial that temporarily shifted Economy seats into Business.
+
+### Exercise 5
+
+Replace the code in that chunk with a time plot of monthly antidiabetic drug expenditure (`Cost_Millions` for `ATC2 == "A10"` in `PBS`), labeling the vertical axis in millions of Australian dollars and adding a clear title. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with a time plot of monthly antidiabetic drug expenditure (Cost_Millions for ATC2 == \"A10\" in PBS), labeling the vertical axis in millions of Australian dollars and adding a clear title. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-5-answer
+#| echo: true
+#| fig-alt: "Line time plot of monthly Australian antidiabetic prescription expenditure in millions of dollars from July 1991 to June 2008. Spending climbs steadily from around 3 million dollars in 1991 to nearly 30 million dollars in January 2008, with annual seasonal swings that widen proportionally as overall expenditure grows."
+PBS |>
+  filter(ATC2 == "A10") |>
+  summarise(TotalC = sum(Cost)) |>
+  mutate(Cost_Millions = TotalC / 1e6) |>
+  autoplot(Cost_Millions) +
+  labs(
+    title = "Monthly Australian Antidiabetic Drug Expenditure",
+    x = "Month",
+    y = "Expenditure ($AUD millions)"
+  )
+```
+
+###
+
+A *time plot* reveals both a sustained nonlinear upward *trend*—rising from `\$2.81` million at its February 1992 trough to `\$29.7` million in January 2008—and a multiplicative *seasonal* oscillation whose peak-to-trough spread widens as expenditure grows. Unlike calendar-locked seasonality of fixed period, *cyclic* behavior involves multi-year rises and falls of irregular duration driven by broader business conditions.
+
+### Exercise 6
+
+Overlapping every calendar year onto a single twelve-month horizontal axis makes seasonal turning points and anomalous months far easier to spot. Replace the code in that chunk with a seasonal plot of monthly `Cost_Millions` for `ATC2 == "A10"` in `PBS`, placing year labels on both margins. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-6
+#| echo: false
+learnr2::question(
+  "Overlapping every calendar year onto a single twelve-month horizontal axis makes seasonal turning points and anomalous months far easier to spot. Replace the code in that chunk with a seasonal plot of monthly Cost_Millions for ATC2 == \"A10\" in PBS, placing year labels on both margins. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-6-answer
+#| echo: true
+#| fig-alt: "Seasonal plot of monthly Australian antidiabetic drug expenditure from 1991 to 2008 with one line per calendar year plotted across January through December. Every year peaks sharply in January and plunges in February before rising through year-end, while 2008 shows an unusual dip from 21.7 million dollars in February down to 18.3 million dollars in March."
+PBS |>
+  filter(ATC2 == "A10") |>
+  summarise(TotalC = sum(Cost)) |>
+  mutate(Cost_Millions = TotalC / 1e6) |>
+  gg_season(Cost_Millions, labels = "both") +
+  labs(
+    title = "Seasonal Profile of Australian Antidiabetic Drug Expenditure",
+    x = "Month of Year",
+    y = "Expenditure ($AUD millions)"
+  )
+```
+
+###
+
+Stacking years onto a shared January-to-December axis highlights both the recurring January surge (`\$29.7` million in January 2008, reflecting late-December safety-net stockpiling registered in early January) followed by a steep February drop (`\$21.7` million), as well as unusual departures like the March 2008 decline to `\$18.3` million.
+
+### Exercise 7
+
+Sub-daily series such as half-hourly electricity consumption exhibit multiple nested seasonal periods—daily (`48` half-hours), weekly (`336` half-hours), and annual. Replace the code in that chunk with a daily seasonal plot (`period = "day"`) of half-hourly Victorian electricity `Demand` in `vic_elec` during January 2014, hiding the legend. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-7
+#| echo: false
+learnr2::question(
+  "Sub-daily series such as half-hourly electricity consumption exhibit multiple nested seasonal periods—daily (48 half-hours), weekly (336 half-hours), and annual. Replace the code in that chunk with a daily seasonal plot (period = \"day\") of half-hourly Victorian electricity Demand in vic_elec during January 2014, hiding the legend. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-7-answer
+#| echo: true
+#| fig-alt: "Daily seasonal plot of half-hourly Victorian electricity demand across the 31 days of January 2014 plotted over a 24-hour horizontal axis. Most days dip near 3,500 to 4,200 MWh around 4:00 AM and plateau around 4,500 to 6,000 MWh during working hours, whereas extreme mid-January heatwave days surge above 9,300 MWh in late afternoon."
+vic_elec |>
+  filter(year(Time) == 2014, month(Time) == 1) |>
+  gg_season(Demand, period = "day") +
+  theme(legend.position = "none") +
+  labs(
+    title = "Daily Intraday Electricity Demand Profiles in Victoria (January 2014)",
+    x = "Time of Day",
+    y = "Electricity Demand (MWh)"
+  )
+```
+
+###
+
+Isolating the 24-hour daily period reveals consistent overnight baseload troughs near `3,500`–`4,200` MWh around 4:00 AM alongside dramatic afternoon heatwave spikes reaching `9,345` MWh when mid-January air-conditioning load surged across Melbourne.
+
+### Exercise 8
+
+Regional climate differences often flip which calendar quarter carries peak seasonal activity. Replace the code in that chunk so that it filters `tourism` to `"Holiday"` trips (`Purpose == "Holiday"`), sums `Trips` by `State`, and finds each state's highest-averaging calendar quarter (`Qtr` from `1` to `4`) along with its `mean_trips`, sorted from highest `mean_trips` to lowest. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-8
+#| echo: false
+learnr2::question(
+  "Regional climate differences often flip which calendar quarter carries peak seasonal activity. Replace the code in that chunk so that it filters tourism to \"Holiday\" trips (Purpose == \"Holiday\"), sums Trips by State, and finds each state's highest-averaging calendar quarter (Qtr from 1 to 4) along with its mean_trips, sorted from highest mean_trips to lowest. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-8-answer
+#| echo: true
+tourism |>
+  as_tibble() |>
+  filter(Purpose == "Holiday") |>
+  summarize(Trips = sum(Trips), .by = c(State, Quarter)) |>
+  mutate(Qtr = quarter(Quarter)) |>
+  summarize(mean_trips = mean(Trips), .by = c(State, Qtr)) |>
+  slice_max(mean_trips, n = 1, by = State) |>
+  arrange(desc(mean_trips))
+```
+
+###
+
+Six southern and temperate jurisdictions peak during the austral summer of Quarter 1—led by New South Wales (`3,497` thousand overnight holiday trips) and Victoria (`2,929` thousand)—whereas tropical Queensland (`2,326` thousand) and the Northern Territory (`326` thousand) peak during the mild dry winter of Quarter 3.
+
+### Exercise 9
+
+A *seasonal subseries plot* gathers all observations from the same season into separate mini time plots to expose within-season shifts over time. Replace the code in that chunk with a seasonal subseries plot of quarterly `"Holiday"` overnight `Trips` from `tourism` summed by `State` for `"New South Wales"`, `"Victoria"`, `"Queensland"`, and `"Western Australia"`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-9
+#| echo: false
+learnr2::question(
+  "A seasonal subseries plot gathers all observations from the same season into separate mini time plots to expose within-season shifts over time. Replace the code in that chunk with a seasonal subseries plot of quarterly \"Holiday\" overnight Trips from tourism summed by State for \"New South Wales\", \"Victoria\", \"Queensland\", and \"Western Australia\". Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-9-answer
+#| echo: true
+#| fig-alt: "Seasonal subseries plot of quarterly holiday overnight trips from 1998 to 2017 across four Australian states (New South Wales, Queensland, Victoria, and Western Australia) split into Q1 through Q4 columns with horizontal blue mean bars. New South Wales and Victoria show highest mean bars in Q1 while Queensland peaks in Q3, and Western Australia jumps sharply across all four quarters after 2010."
+tourism |>
+  filter(
+    Purpose == "Holiday",
+    State %in% c("New South Wales", "Victoria", "Queensland", "Western Australia")
+  ) |>
+  group_by(State) |>
+  summarise(Trips = sum(Trips)) |>
+  gg_subseries(Trips) +
+  labs(
+    title = "Quarterly Subseries of Australian Domestic Holiday Trips",
+    x = "Year",
+    y = "Overnight Trips (thousands)"
+  )
+```
+
+###
+
+Horizontal blue lines mark each quarter's twenty-year mean while the black traces track evolution within each individual quarter: Western Australia surged across all four seasons after 2010, whereas Victoria's recent growth concentrated most strongly in Quarters 1 and 4.
+
+### Exercise 10
+
+Replace the code in that chunk with a polished faceted seasonal plot comparing quarterly `"Holiday"` overnight `Trips` across six contrasting jurisdictions (`"New South Wales"`, `"Victoria"`, `"Queensland"`, `"Western Australia"`, `"South Australia"`, and `"Northern Territory"`). Sum `Trips` by `State`, plot calendar quarter (`"Q1"` through `"Q4"`) on the horizontal axis with one line per calendar year colored by a continuous viridis palette, facet by `State` in three columns with free vertical scales, format vertical-axis numbers with commas, and apply a minimal theme with a title, a subtitle stating the north–south seasonal contrast, axis and legend labels, and a data-source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with a polished faceted seasonal plot comparing quarterly \"Holiday\" overnight Trips across six contrasting jurisdictions (\"New South Wales\", \"Victoria\", \"Queensland\", \"Western Australia\", \"South Australia\", and \"Northern Territory\"). Sum Trips by State, plot calendar quarter (\"Q1\" through \"Q4\") on the horizontal axis with one line per calendar year colored by a continuous viridis palette, facet by State in three columns with free vertical scales, format vertical-axis numbers with commas, and apply a minimal theme with a title, a subtitle stating the north–south seasonal contrast, axis and legend labels, and a data-source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-10-answer
+#| echo: true
+#| fig-alt: "Six-panel faceted seasonal line chart of quarterly Australian holiday trips from 1998 to 2017 across New South Wales, Northern Territory, Queensland, South Australia, Victoria, and Western Australia with free vertical scales and plasma color shading by year. Southern states peak sharply in Q1 and trough in Q2 or Q3, Northern Territory and Queensland invert that shape with Q3 dry-season peaks, and brighter recent-year lines sit noticeably higher across every panel."
+tourism |>
+  as_tibble() |>
+  filter(
+    Purpose == "Holiday",
+    State %in% c(
+      "New South Wales", "Victoria", "Queensland",
+      "Western Australia", "South Australia", "Northern Territory"
+    )
+  ) |>
+  summarize(Trips = sum(Trips), .by = c(State, Quarter)) |>
+  mutate(
+    Season = factor(
+      quarter(Quarter),
+      levels = 1:4,
+      labels = c("Q1", "Q2", "Q3", "Q4")
+    ),
+    Year = year(Quarter)
+  ) |>
+  ggplot(aes(x = Season, y = Trips, group = Year, color = Year)) +
+  geom_line(alpha = 0.8, linewidth = 0.55) +
+  facet_wrap(~ State, scales = "free_y", ncol = 3) +
+  scale_color_viridis_c(option = "plasma") +
+  scale_y_continuous(labels = label_comma()) +
+  theme_minimal() +
+  labs(
+    title = "Seasonal Timing of Australian Domestic Holiday Travel by State",
+    subtitle = "Temperate southern states peak in Q1 summer whereas tropical northern regions peak in Q3 winter",
+    x = "Calendar Quarter",
+    y = "Overnight Holiday Trips (thousands)",
+    color = "Year",
+    caption = "Source: Tourism Research Australia via tsibble::tourism (1998 Q1 - 2017 Q4)"
+  )
+```
+
+###
+
+Free vertical scales prevent high-volume New South Wales (`3,497` thousand Q1 average) from flattening the Northern Territory (`326` thousand Q3 average), while continuous year coloring shows post-2012 lines lifting upward across every quarter in Western Australia, Victoria, and New South Wales.
+
+### Exercise 11
+
+Stage and commit your work so far with a message like:
+
+```default
+Explore tsibble keys and seasonal graphics in analysis.qmd
+```
+
+Push. In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: tsibbles-time-plots-and-seasonal-graphics-11
+#| echo: false
+learnr2::question(
+  "Stage and commit your work so far with a message like: Explore tsibble keys and seasonal graphics in analysis.qmd Push. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+a4c91e2 Explore tsibble keys and seasonal graphics in analysis.qmd
+7b103d8 Initial setup with analysis.qmd and .gitignore
+```
+
+###
+
+Saving a clean commit after building your seasonal plots locks in a reproducible checkpoint before turning to cross-series associations and serial dependence.
+
+## Scatterplots, Lag Plots, Autocorrelation, and White Noise
+
+Single-series graphics reveal trend and seasonality, whereas forecasting models also rely on relationships *between* variables and relationships *across lags* of the same variable. This section uses scatterplots, correlation matrices, lag plots, and autocorrelation functions (`ACF`) on `vic_elec`, `tourism`, `aus_production`, `PBS`, and `gafa_stock` to measure nonlinear predictor effects, seasonal serial correlation, and white-noise benchmarks.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that filters `vic_elec` to calendar year `2014` and summarizes observation count `n`, the Pearson linear correlation `r_linear` between `Temperature` and `Demand`, and mean `Demand` during cool (`Temperature < 15`), mild (`Temperature >= 15` and `Temperature <= 25`), and hot (`Temperature > 35`) half-hours. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that filters vic_elec to calendar year 2014 and summarizes observation count n, the Pearson linear correlation r_linear between Temperature and Demand, and mean Demand during cool (Temperature < 15), mild (Temperature >= 15 and Temperature <= 25), and hot (Temperature > 35) half-hours. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-1-answer
+#| echo: true
+vic_elec |>
+  filter(year(Time) == 2014) |>
+  as_tibble() |>
+  summarize(
+    n = n(),
+    r_linear = cor(Temperature, Demand),
+    cool_mean = mean(Demand[Temperature < 15]),
+    mild_mean = mean(Demand[Temperature >= 15 & Temperature <= 25]),
+    hot_mean = mean(Demand[Temperature > 35])
+  )
+```
+
+###
+
+Across `17,520` half-hourly readings in 2014, the linear correlation coefficient $r$ is only `0.280` even though mean electricity demand nearly doubles from `4,457` MWh in mild weather (`15`–`25`°C) to `8,252` MWh above `35`°C and rises to `4,594` MWh below `15`°C when winter heating turns on.
+
+### Exercise 2
+
+Replace the code in that chunk with a scatterplot of half-hourly electricity demand in gigawatts (`Demand` divided by `1,000`) against Melbourne `Temperature` for calendar year `2014` in `vic_elec`, using semi-transparent points so dense regions stay readable. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with a scatterplot of half-hourly electricity demand in gigawatts (Demand divided by 1,000) against Melbourne Temperature for calendar year 2014 in vic_elec, using semi-transparent points so dense regions stay readable. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-2-answer
+#| echo: true
+#| fig-alt: "Scatterplot of half-hourly Victorian electricity demand in gigawatts against Melbourne temperature in degrees Celsius across all 17,520 intervals of 2014. Points trace a distinct J-shaped curve, dipping lowest near 3 to 5 GW around 18 degrees Celsius, rising gently below 12 degrees for heating, and climbing steeply above 28 degrees past 9.3 GW at 43 degrees Celsius."
+vic_elec |>
+  filter(year(Time) == 2014) |>
+  mutate(Demand_GW = Demand / 1000) |>
+  ggplot(aes(x = Temperature, y = Demand_GW)) +
+  geom_point(alpha = 0.15, size = 0.7, shape = 16) +
+  labs(
+    title = "Victorian Half-Hourly Electricity Demand versus Melbourne Temperature (2014)",
+    x = "Melbourne Temperature (degrees Celsius)",
+    y = "Electricity Demand (GW)"
+  )
+```
+
+###
+
+Plotting `Demand_GW` directly against `Temperature` exposes a sharp J-shaped nonlinear relationship—minimum consumption near `18`°C flanked by winter heating load on the left and steep air-conditioning load up to `9.35` GW at `43.2`°C on the right—confirming why summary correlations like $r = 0.280$ should never replace visual inspection.
+
+### Exercise 3
+
+When evaluating several regional series simultaneously, pairwise correlations reveal which series move in lockstep and which move counter-seasonally. Replace the code in that chunk so that it filters `tourism` to `"New South Wales"`, `"Victoria"`, `"South Australia"`, `"Queensland"`, and `"Northern Territory"`, sums total quarterly `Trips` across all purposes by `State`, pivots states into columns, drops `Quarter`, and prints the pairwise correlation matrix rounded to three decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-3
+#| echo: false
+learnr2::question(
+  "When evaluating several regional series simultaneously, pairwise correlations reveal which series move in lockstep and which move counter-seasonally. Replace the code in that chunk so that it filters tourism to \"New South Wales\", \"Victoria\", \"South Australia\", \"Queensland\", and \"Northern Territory\", sums total quarterly Trips across all purposes by State, pivots states into columns, drops Quarter, and prints the pairwise correlation matrix rounded to three decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-3-answer
+#| echo: true
+tourism |>
+  as_tibble() |>
+  filter(
+    State %in% c(
+      "New South Wales", "Victoria", "South Australia",
+      "Queensland", "Northern Territory"
+    )
+  ) |>
+  summarize(Trips = sum(Trips), .by = c(State, Quarter)) |>
+  pivot_wider(names_from = State, values_from = Trips) |>
+  select(-Quarter) |>
+  cor() |>
+  round(3)
+```
+
+###
+
+Neighboring southeastern states exhibit strong positive co-movement—Victoria correlates at `0.847` with South Australia and `0.833` with New South Wales—whereas the Northern Territory correlates negatively with South Australia (`-0.373`) and Victoria (`-0.320`) because outback visitation peaks in July winter while southern travel peaks in January summer.
+
+### Exercise 4
+
+Replace the code in that chunk with a pairwise scatterplot matrix of total quarterly `Trips` across three contrasting regions—`"New South Wales"`, `"Victoria"`, and `"Northern Territory"`—after summing `tourism` across all purposes by `State` and reshaping states into columns. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with a pairwise scatterplot matrix of total quarterly Trips across three contrasting regions—\"New South Wales\", \"Victoria\", and \"Northern Territory\"—after summing tourism across all purposes by State and reshaping states into columns. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-4-answer
+#| echo: true
+#| fig-alt: "Three-by-three scatterplot matrix of quarterly total domestic overnight trips across New South Wales, Northern Territory, and Victoria with scatterplots in the lower triangle, density curves on the diagonal, and correlation coefficients in the upper triangle. New South Wales and Victoria show a tight upward linear cloud (r = 0.833), whereas Northern Territory correlates negatively with both Victoria (r = -0.320) and New South Wales (r = -0.177)."
+tourism |>
+  as_tibble() |>
+  filter(State %in% c("New South Wales", "Victoria", "Northern Territory")) |>
+  summarize(Trips = sum(Trips), .by = c(State, Quarter)) |>
+  pivot_wider(names_from = State, values_from = Trips) |>
+  GGally::ggpairs(columns = 2:4)
+```
+
+###
+
+A *scatterplot matrix* pairs bivariate point clouds below the diagonal with marginal densities along the diagonal and Pearson correlations above it, confirming that the `0.833` correlation between New South Wales and Victoria reflects genuine linear co-movement rather than isolated outliers.
+
+### Exercise 5
+
+To examine dependence *within* a single series across past quarters, a *lag plot* graphs $y_t$ against $y_{t-k}$ for lags $k = 1, 2, \dots$. Replace the code in that chunk with a nine-panel point lag plot (`lags = 1:9`) of quarterly Australian `Beer` production from `aus_production` starting in `2000`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-5
+#| echo: false
+learnr2::question(
+  "To examine dependence within a single series across past quarters, a lag plot graphs y_t against y_{t-k} for lags k = 1, 2, .... Replace the code in that chunk with a nine-panel point lag plot (lags = 1:9) of quarterly Australian Beer production from aus_production starting in 2000. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-5-answer
+#| echo: true
+#| fig-alt: "Nine-panel lag scatterplot of quarterly Australian beer production from 2000 Q1 to 2010 Q2 for lags 1 through 9 with points colored by calendar quarter. Lags 4 and 8 form tight positively sloped diagonals because each quarter aligns with the same season one or two years prior, whereas lags 2 and 6 slope strongly downward as Q4 peaks pair against Q2 troughs."
+aus_production |>
+  filter(year(Quarter) >= 2000) |>
+  gg_lag(Beer, geom = "point", lags = 1:9) +
+  labs(
+    title = "Lag Scatterplots of Quarterly Australian Beer Production (2000-2010)",
+    x = "Lagged Beer Production (megalitres)",
+    y = "Current Beer Production (megalitres)"
+  )
+```
+
+###
+
+Coloring each point by calendar quarter explains the alternating geometry: at seasonal multiples (`lag 4` and `lag 8`), high Q4 summer output aligns with high prior Q4 output along a tight positive diagonal, whereas half-year lags (`lag 2` and `lag 6`) pit Q4 peaks against Q2 winter lows along a negative slope.
+
+### Exercise 6
+
+Sample *autocorrelation* $r_k$ summarizes the linear strength of each lag panel in a single number between $-1$ and $1$. Replace the code in that chunk so that it filters `aus_production` to `2000` onward and prints the sample autocorrelation table of `Beer` up to maximum lag `9`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-6
+#| echo: false
+learnr2::question(
+  "Sample autocorrelation r_k summarizes the linear strength of each lag panel in a single number between -1 and 1. Replace the code in that chunk so that it filters aus_production to 2000 onward and prints the sample autocorrelation table of Beer up to maximum lag 9. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-6-answer
+#| echo: true
+aus_production |>
+  filter(year(Quarter) >= 2000) |>
+  ACF(Beer, lag_max = 9)
+```
+
+###
+
+Across the `42` quarters from `2000 Q1` to `2010 Q2`, the sample autocorrelation coefficients match the nine lag panels directly: `r_4 = 0.802` and `r_8 = 0.707` capture annual seasonal repetition, `r_2 = -0.758` and `r_6 = -0.657` capture two-quarter opposition, and odd lags sit near zero (`r_1 = -0.053`).
+
+### Exercise 7
+
+Plotting autocorrelation coefficients against lag $k$ produces a *correlogram* whose shape diagnoses trend and seasonality simultaneously. Replace the code in that chunk so that it computes the autocorrelation function up to maximum lag `36` for monthly antidiabetic drug expenditure (`Cost_Millions` from `PBS` with `ATC2 == "A10"`) and plots the correlogram. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-7
+#| echo: false
+learnr2::question(
+  "Plotting autocorrelation coefficients against lag k produces a correlogram whose shape diagnoses trend and seasonality simultaneously. Replace the code in that chunk so that it computes the autocorrelation function up to maximum lag 36 for monthly antidiabetic drug expenditure (Cost_Millions from PBS with ATC2 == \"A10\") and plots the correlogram. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-7-answer
+#| echo: true
+#| fig-alt: "Correlogram of monthly Australian antidiabetic drug expenditure across lags 1M through 36M with vertical spikes and horizontal blue dashed significance bounds. All 36 autocorrelations remain positive and well above the dashed threshold, decaying gradually from 0.921 at lag 1M to around 0.43 at lag 36M with distinct scalloped peaks at seasonal lags 12M (0.780), 24M (0.595), and 36M."
+PBS |>
+  filter(ATC2 == "A10") |>
+  summarise(TotalC = sum(Cost)) |>
+  mutate(Cost_Millions = TotalC / 1e6) |>
+  ACF(Cost_Millions, lag_max = 36) |>
+  autoplot() +
+  labs(
+    title = "Correlogram of Monthly Australian Antidiabetic Drug Expenditure",
+    x = "Lag (Months)",
+    y = "Sample Autocorrelation"
+  )
+```
+
+###
+
+Trended series exhibit large positive autocorrelations at short lags (`r_1 = 0.921`) that taper off slowly because nearby months share similar trend levels, while twelve-month seasonality superimposes a scalloped wave with local crests at `12M` (`0.780`), `24M` (`0.595`), and `36M`.
+
+### Exercise 8
+
+A time series with zero true autocorrelation at every positive lag is called *white noise*, and approximately 95% of its sample `ACF` spikes should lie within $\pm 1.96 / \sqrt{T}$. Replace the code in that chunk so that with random seed `30`, it creates a 50-row `tsibble` (`idx` from `1` to `50` and standard normal draws `wn`), computes its default autocorrelation table, and summarizes `lags_tested`, `bound_95` ($1.96 / \sqrt{50}$), `max_abs_acf`, `peak_lag`, and `outside_95` (count of lags where absolute `acf` exceeds `bound_95`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-8
+#| echo: false
+learnr2::question(
+  "A time series with zero true autocorrelation at every positive lag is called white noise, and approximately 95% of its sample ACF spikes should lie within +/- 1.96 divided by the square root of T. Replace the code in that chunk so that with random seed 30, it creates a 50-row tsibble (idx from 1 to 50 and standard normal draws wn), computes its default autocorrelation table, and summarizes lags_tested, bound_95 (1.96 divided by the square root of 50), max_abs_acf, peak_lag, and outside_95 (count of lags where absolute acf exceeds bound_95). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-8-answer
+#| echo: true
+set.seed(30)
+tsibble(idx = 1:50, wn = rnorm(50), index = idx) |>
+  ACF(wn) |>
+  as_tibble() |>
+  summarize(
+    lags_tested = n(),
+    bound_95 = 1.96 / sqrt(50),
+    max_abs_acf = max(abs(acf)),
+    peak_lag = lag[which.max(abs(acf))],
+    outside_95 = sum(abs(acf) > 1.96 / sqrt(50))
+  )
+```
+
+###
+
+Sampling variation keeps empirical autocorrelations from equaling zero exactly, yet all `16` tested lags stay inside $\pm 1.96 / \sqrt{50} = \pm 0.277$ (the largest magnitude is `0.266` at lag `16`, with `outside_95 = 0`), consistent with pure white noise.
+
+### Exercise 9
+
+Equity prices in `gafa_stock` are recorded only on active market days, leaving irregular weekend and holiday gaps in `Date` that must be re-indexed onto sequential trading days before differencing or computing lags. Replace the code in that chunk so that it filters `gafa_stock` to Alphabet (`Symbol == "GOOG"`) from `2018` onward, adds `trading_day` as sequential row numbers, updates the `tsibble` index to `trading_day` (`regular = TRUE`), computes day-to-day closing price differences `diff_close`, and summarizes `n`, `n_diff` (non-missing differences), `sd_diff`, `min_diff`, and `max_diff`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-9
+#| echo: false
+learnr2::question(
+  "Equity prices in gafa_stock are recorded only on active market days, leaving irregular weekend and holiday gaps in Date that must be re-indexed onto sequential trading days before differencing or computing lags. Replace the code in that chunk so that it filters gafa_stock to Alphabet (Symbol == \"GOOG\") from 2018 onward, adds trading_day as sequential row numbers, updates the tsibble index to trading_day (regular = TRUE), computes day-to-day closing price differences diff_close, and summarizes n, n_diff (non-missing differences), sd_diff, min_diff, and max_diff. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-9-answer
+#| echo: true
+gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) >= 2018) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE) |>
+  mutate(diff_close = difference(Close)) |>
+  as_tibble() |>
+  summarize(
+    n = n(),
+    n_diff = sum(!is.na(diff_close)),
+    sd_diff = sd(diff_close, na.rm = TRUE),
+    min_diff = min(diff_close, na.rm = TRUE),
+    max_diff = max(diff_close, na.rm = TRUE)
+  )
+```
+
+###
+
+Re-indexing onto `trading_day` aligns Friday-to-Monday market sessions as consecutive steps across `251` trading days (`250` daily price changes), where Alphabet's daily closing increments have a standard deviation of `\$19.3` and range from `-\$57.6` to `+\$63.2`.
+
+### Exercise 10
+
+Replace the code in that chunk so that it computes the autocorrelation function of Alphabet's 2018 daily closing changes `diff_close` up to lag `20` and summarizes `lags_tested`, `bound_95` ($1.96 / \sqrt{250}$), `outside_95`, `peak_lag`, and `peak_acf`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it computes the autocorrelation function of Alphabet's 2018 daily closing changes diff_close up to lag 20 and summarizes lags_tested, bound_95 (1.96 divided by the square root of 250), outside_95, peak_lag, and peak_acf. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-10-answer
+#| echo: true
+gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) >= 2018) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE) |>
+  mutate(diff_close = difference(Close)) |>
+  ACF(diff_close, lag_max = 20) |>
+  as_tibble() |>
+  summarize(
+    lags_tested = n(),
+    bound_95 = 1.96 / sqrt(250),
+    outside_95 = sum(abs(acf) > 1.96 / sqrt(250)),
+    peak_lag = lag[which.max(abs(acf))],
+    peak_acf = acf[which.max(abs(acf))]
+  )
+```
+
+###
+
+Only `1` of the `20` lags (`r_8 = -0.143`, exactly 5% of tested lags) narrowly crosses the $\pm 0.124$ white-noise threshold, confirming that Alphabet's day-to-day price changes behave like unpredictable white noise.
+
+### Exercise 11
+
+Replace the code in that chunk with a polished two-panel diagnostic display for Alphabet's 2018 daily closing changes (`Symbol == "GOOG"` in `gafa_stock` from `2018` onward, indexed by `trading_day`). Stack a top time plot of `diff_close` (with a dashed zero reference line and dollar-formatted vertical axis) above a bottom 20-lag correlogram (`ACF` up to lag `20` plotted with `autoplot`), apply minimal themes to both panels, and add an overall title, a subtitle stating the white-noise finding (`19` of `20` lags within $\pm 0.124$), human-readable axis titles, and a data-source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with a polished two-panel diagnostic display for Alphabet's 2018 daily closing changes (Symbol == \"GOOG\" in gafa_stock from 2018 onward, indexed by trading_day). Stack a top time plot of diff_close (with a dashed zero reference line and dollar-formatted vertical axis) above a bottom 20-lag correlogram (ACF up to lag 20 plotted with autoplot), apply minimal themes to both panels, and add an overall title, a subtitle stating the white-noise finding (19 of 20 lags within +/- 0.124), human-readable axis titles, and a data-source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-11-answer
+#| echo: true
+#| fig-alt: "Two-panel stacked diagnostic figure for Alphabet (GOOG) 2018 daily closing stock price changes across 251 trading days. The top line chart fluctuates around zero dollars with higher volatility in spring and autumn between -57.60 and +63.20 dollars, while the bottom 20-lag correlogram shows 19 of 20 autocorrelation spikes inside the +/- 0.124 dashed blue white-noise bounds and only lag 8 (-0.143) slightly below."
+dgoog_2018 <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) >= 2018) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE) |>
+  mutate(diff_close = difference(Close))
+
+p_diff <- dgoog_2018 |>
+  as_tibble() |>
+  filter(!is.na(diff_close)) |>
+  ggplot(aes(x = trading_day, y = diff_close)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey45") +
+  geom_line(color = "#1b4f72", linewidth = 0.45) +
+  scale_y_continuous(labels = label_dollar()) +
+  theme_minimal() +
+  labs(
+    x = "Sequential Trading Day in 2018",
+    y = "Daily Closing Change (USD)"
+  )
+
+p_acf <- dgoog_2018 |>
+  ACF(diff_close, lag_max = 20) |>
+  autoplot() +
+  theme_minimal() +
+  labs(
+    x = "Lag (Trading Days)",
+    y = "Sample Autocorrelation"
+  )
+
+(p_diff / p_acf) +
+  plot_annotation(
+    title = "White-Noise Diagnostics for Alphabet (GOOG) Daily Price Changes in 2018",
+    subtitle = "Nineteen of twenty sample autocorrelations remain inside the 95% white-noise bounds (+/- 0.124)",
+    caption = "Source: Yahoo Finance via tsibbledata::gafa_stock (250 daily changes across 251 trading days)"
+  )
+```
+
+###
+
+Stacking a differenced time plot above its correlogram previews residual diagnostics for every forecasting model later in the book: when forecast errors resemble white noise like `diff_close`—centered near zero with `19` of `20` lags inside $\pm 0.124$—no systematic linear autocorrelation remains left behind to exploit.
+
+### Exercise 12
+
+Stage and commit your completed work with a message like:
+
+```default
+Add lag plots, correlograms, and white-noise diagnostics
+```
+
+Push. In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-12
+#| echo: false
+learnr2::question(
+  "Stage and commit your completed work with a message like: Add lag plots, correlograms, and white-noise diagnostics Push. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+c81f5b3 Add lag plots, correlograms, and white-noise diagnostics
+a4c91e2 Explore tsibble keys and seasonal graphics in analysis.qmd
+7b103d8 Initial setup with analysis.qmd and .gitignore
+```
+
+###
+
+Committing both visual exploration milestones creates a clean, auditable Git history before publishing your report.
+
+## Summary
+
+This tutorial covered [Chapter 2: Time Series Graphics](https://otexts.com/fpp3/graphics.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You have learned how temporal index classes and disaggregating keys organize multi-series `tsibble` tables, how time plots, seasonal plots, and subseries plots distinguish trends from single or nested calendar cycles, and how scatterplots, lag plots, and correlograms diagnose nonlinear predictor relationships, seasonal serial correlation, and white noise.
+
+For the design philosophy behind index-and-key temporal tables in R, read Earo Wang, Dianne Cook, and Rob J Hyndman's 2020 *Journal of Computational and Graphical Statistics* article, [A new tidy data structure to support exploration and modeling of temporal data](https://doi.org/10.1080/10618600.2019.1695624). To explore the full suite of seasonal, subseries, lag, and spectral graphics in the tidyverts ecosystem, consult the **[feasts](https://feasts.tidyverts.org/)** package reference.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/time-series-graphics/blob/main/analysis.qmd`.
+
+###
+
+Your repository pairs seasonal and subseries graphics of Australian pharmaceutical and tourism data with white-noise autocorrelation diagnostics on daily equity returns.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/time-series-graphics/`.
+
+###
+
+Every decomposition, exponential smoothing, and ARIMA specification in the chapters ahead builds directly on the trend, seasonal, and autocorrelation patterns uncovered by these graphics.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "time-series-graphics")
+```

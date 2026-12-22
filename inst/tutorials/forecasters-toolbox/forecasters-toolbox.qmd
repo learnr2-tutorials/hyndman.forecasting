@@ -1,0 +1,1267 @@
+---
+title: "The Forecaster's Toolbox"
+subtitle: "Specify tidy forecasting workflows, diagnose innovation residuals, build prediction intervals, and evaluate point and distributional accuracy."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 5
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(fpp3)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 5: The Forecaster's Toolbox](https://otexts.com/fpp3/toolbox.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn how to organize a tidy modeling workflow, compare four classical benchmark forecasters, diagnose innovation residuals with portmanteau tests, construct analytical and bootstrapped prediction intervals, and score both point predictions and full forecast distributions across holdout windows and rolling cross-validation origins.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `forecasters-toolbox`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"The Forecaster's Toolbox"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named forecasters-toolbox. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"The Forecaster's Toolbox\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Every forecasting study moves through five linked stages: tidying the time series, visualizing its structure, specifying a model formula, estimating parameters to check diagnostics, and generating future distributions.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[fpp3](https://cran.r-project.org/package=fpp3)** and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads fpp3 and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(fpp3)
+library(scales)
+```
+
+###
+
+Loading **fpp3** attaches **[tidyverse](https://www.tidyverse.org/)**, **[tsibble](https://tsibble.tidyverts.org/)**, **[tsibbledata](https://tsibbledata.tidyverts.org/)**, **[feasts](https://feasts.tidyverts.org/)**, and **[fable](https://fable.tidyverts.org/)** together, supplying datasets such as `global_economy`, `aus_production`, `gafa_stock`, `souvenirs`, and `us_employment`.
+
+## Benchmark Models, Residuals, and Intervals
+
+Simple reference forecasters—historical mean, naive random walk, seasonal naive, and random walk with drift—establish a baseline that any sophisticated model must beat. After estimation, we inspect innovation residuals for zero bias and serial independence and express multi-step uncertainty with analytical or bootstrapped prediction intervals.
+
+### Exercise 1
+
+Add a chunk to `analysis.qmd` that filters `global_economy` to `"Denmark"`, `"Norway"`, and `"Sweden"`, computes per-person economic output `gdp_per_cap` as `GDP / Population`, fits a linear time-trend model `trend_fit` for each country, forecasts `3` years ahead, extracts 80% and 95% prediction intervals, and displays `Country`, `Year`, `.mean`, `80%`, and `95%` as a tibble. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-1
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that filters global_economy to \"Denmark\", \"Norway\", and \"Sweden\", computes per-person economic output gdp_per_cap as GDP / Population, fits a linear time-trend model trend_fit for each country, forecasts 3 years ahead, extracts 80% and 95% prediction intervals, and displays Country, Year, .mean, 80%, and 95% as a tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-1-answer
+#| echo: true
+global_economy |>
+  filter(Country %in% c("Denmark", "Norway", "Sweden")) |>
+  mutate(gdp_per_cap = GDP / Population) |>
+  model(trend_fit = TSLM(gdp_per_cap ~ trend())) |>
+  forecast(h = "3 years") |>
+  hilo(level = c(80, 95)) |>
+  as_tibble() |>
+  select(Country, Year, .mean, `80%`, `95%`)
+```
+
+###
+
+Fitting one specification across a keyed tsibble returns a mable with one model per key, and forecasting produces a fable whose 2020 point projections reach \$63,113 for Denmark, \$88,177 for Norway (95% interval `[$62,549, $113,805]`), and \$58,286 for Sweden (`[$48,152, $68,420]`).
+
+### Exercise 2
+
+Replace the code in that chunk so that it subsets quarterly Australian clay brick output `Bricks` in `aus_production` from `1970 Q1` through `2004 Q4`, estimates four benchmark models (`Mean`, `Naive`, `Seasonal_naive`, and `Drift`), forecasts `8` quarters ahead, filters to `2005 Q1` and `2006 Q4`, and pivots those two quarter labels across the columns showing `.mean`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it subsets quarterly Australian clay brick output Bricks in aus_production from 1970 Q1 through 2004 Q4, estimates four benchmark models (Mean, Naive, Seasonal_naive, and Drift), forecasts 8 quarters ahead, filters to 2005 Q1 and 2006 Q4, and pivots those two quarter labels across the columns showing .mean. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-2-answer
+#| echo: true
+aus_production |>
+  filter_index("1970 Q1" ~ "2004 Q4") |>
+  select(Bricks) |>
+  model(
+    Mean = MEAN(Bricks),
+    Naive = NAIVE(Bricks),
+    Seasonal_naive = SNAIVE(Bricks),
+    Drift = RW(Bricks ~ drift())
+  ) |>
+  forecast(h = 8) |>
+  as_tibble() |>
+  filter(Quarter %in% yearquarter(c("2005 Q1", "2006 Q4"))) |>
+  select(.model, Quarter, .mean) |>
+  pivot_wider(names_from = Quarter, values_from = .mean)
+```
+
+###
+
+Each benchmark encodes a distinct baseline rule: `Mean` repeats the 35-year average (`451` million bricks), `Naive` holds the final `2004 Q4` reading (`397`), `Seasonal_naive` echoes each matching quarter from 2004 (`409` in Q1 and `397` in Q4), and `Drift` extrapolates the modest net change from 1970 to 2004 (`397` to `398`).
+
+### Exercise 3
+
+Replace the code in that chunk so that it filters `aus_production` from `1992 Q1` through `2006 Q4`, fits `Mean`, `Naive`, and `Seasonal_naive` models to quarterly `Beer` production, extracts the augmented table of fitted values and innovation residuals `.innov`, computes the count of non-missing residuals `n_obs`, residual mean `mean_innov`, and residual standard deviation `sd_innov` per `.model`, and joins the lag-8 Ljung-Box test statistics `lb_stat` and `lb_pvalue`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it filters aus_production from 1992 Q1 through 2006 Q4, fits Mean, Naive, and Seasonal_naive models to quarterly Beer production, extracts the augmented table of fitted values and innovation residuals .innov, computes the count of non-missing residuals n_obs, residual mean mean_innov, and residual standard deviation sd_innov per .model, and joins the lag-8 Ljung-Box test statistics lb_stat and lb_pvalue. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-3-answer
+#| echo: true
+beer_fit_06 <- aus_production |>
+  filter_index("1992 Q1" ~ "2006 Q4") |>
+  model(
+    Mean = MEAN(Beer),
+    Naive = NAIVE(Beer),
+    Seasonal_naive = SNAIVE(Beer)
+  )
+
+augment(beer_fit_06) |>
+  as_tibble() |>
+  summarize(
+    n_obs = sum(!is.na(.innov)),
+    mean_innov = mean(.innov, na.rm = TRUE),
+    sd_innov = sd(.innov, na.rm = TRUE),
+    .by = .model
+  ) |>
+  left_join(
+    augment(beer_fit_06) |> features(.innov, ljung_box, lag = 8),
+    by = ".model"
+  )
+```
+
+###
+
+Matching same-quarter history cuts the innovation standard deviation from `66.5` megalitres (`Naive`) and `44.3` (`Mean`) down to `17.2` (`Seasonal_naive`, `n_obs = 56`), yet `lb_stat = 30.9` (`p = 0.000144`) shows predictable autocorrelation still lingers in the seasonal naive errors.
+
+### Exercise 4
+
+Equity markets skip weekends and holidays, so calendar dates contain irregular gaps. Replace the code in that chunk so that it filters `gafa_stock` to `"GOOG"` observations in `2015`, numbers consecutive trading sessions in `trading_day` (`1` to `252`) as the regular tsibble index, fits `Drift` and `Naive` models to `Close`, and joins the tidied parameter estimate (`estimate`, `std.error`, `p.value`) onto the lag-10 Box-Pierce and Ljung-Box portmanteau statistics for `.innov`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-4
+#| echo: false
+learnr2::question(
+  "Equity markets skip weekends and holidays, so calendar dates contain irregular gaps. Replace the code in that chunk so that it filters gafa_stock to \"GOOG\" observations in 2015, numbers consecutive trading sessions in trading_day (1 to 252) as the regular tsibble index, fits Drift and Naive models to Close, and joins the tidied parameter estimate (estimate, std.error, p.value) onto the lag-10 Box-Pierce and Ljung-Box portmanteau statistics for .innov. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-4-answer
+#| echo: true
+goog_2015 <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) == 2015) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE)
+
+goog_fit <- goog_2015 |>
+  model(
+    Drift = RW(Close ~ drift()),
+    Naive = NAIVE(Close)
+  )
+
+augment(goog_fit) |>
+  features(.innov, list(bp = box_pierce, lb = ljung_box), lag = 10) |>
+  left_join(
+    tidy(goog_fit) |> select(Symbol, .model, estimate, std.error, p.value),
+    by = c("Symbol", ".model")
+  )
+```
+
+###
+
+Google gained an average of `estimate = $0.944` per trading session during 2015 (`SE = 0.705`, `p = 0.182`), and both `Naive` and `Drift` yield `bp_bp_stat = 7.74` (`p = 0.654`) and `lb_lb_stat = 7.91` (`p = 0.637`), consistent with uncorrelated white-noise daily price changes.
+
+### Exercise 5
+
+Google shares surged 16% on July 17, 2015, giving daily returns a heavy positive tail that challenges normal-theory intervals. With random seed `1`, replace the code in that chunk so that it fits `Naive` to 2015 `"GOOG"` closing prices `Close`, computes 10-step-ahead 80% and 95% prediction intervals both analytically (`method = "Normal"`) and via `1,000` bootstrapped residual paths (`method = "Bootstrap"`), keeps horizons `trading_day` `253` and `262`, and stacks the rows sorted by `trading_day` and `method`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-5
+#| echo: false
+learnr2::question(
+  "Google shares surged 16% on July 17, 2015, giving daily returns a heavy positive tail that challenges normal-theory intervals. With random seed 1, replace the code in that chunk so that it fits Naive to 2015 \"GOOG\" closing prices Close, computes 10-step-ahead 80% and 95% prediction intervals both analytically (method = \"Normal\") and via 1,000 bootstrapped residual paths (method = \"Bootstrap\"), keeps horizons trading_day 253 and 262, and stacks the rows sorted by trading_day and method. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-5-answer
+#| echo: true
+set.seed(1)
+goog_naive <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) == 2015) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE) |>
+  model(Naive = NAIVE(Close))
+
+bind_rows(
+  goog_naive |>
+    forecast(h = 10) |>
+    hilo(level = c(80, 95)) |>
+    as_tibble() |>
+    transmute(method = "Normal", trading_day, .mean, `80%`, `95%`),
+  goog_naive |>
+    forecast(h = 10, bootstrap = TRUE, times = 1000) |>
+    hilo(level = c(80, 95)) |>
+    as_tibble() |>
+    transmute(method = "Bootstrap", trading_day, .mean, `80%`, `95%`)
+) |>
+  filter(trading_day %in% c(253, 262)) |>
+  arrange(trading_day, method)
+```
+
+###
+
+Analytical naive standard errors scale with $\sqrt{h}$ to give symmetric intervals around `\$758.88` (`[$736.95, $780.81]` at step 1 and `[$689.53, $828.23]` at step 10), whereas resampling historical shocks reflects the right-skewed July jump and pushes the 10-step 95% upper endpoint to `\$850.26` (`[$694.32, $850.26]`).
+
+### Exercise 6
+
+When a model transforms the response with natural logarithms, simply exponentiating the forecast on the log scale recovers the forecast *median* rather than the forecast *mean*. Replace the code in that chunk so that it fits a seasonal naive model with drift to natural-log `Sales` in `souvenirs`, forecasts `2` years (`24` months) ahead, computes the back-transformed median `median_fc` alongside `bias_gap = .mean - median_fc`, and displays rows `1`, `12`, `13`, and `24` (`Month`, `.mean`, `median_fc`, `bias_gap`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-6
+#| echo: false
+learnr2::question(
+  "When a model transforms the response with natural logarithms, simply exponentiating the forecast on the log scale recovers the forecast median rather than the forecast mean. Replace the code in that chunk so that it fits a seasonal naive model with drift to natural-log Sales in souvenirs, forecasts 2 years (24 months) ahead, computes the back-transformed median median_fc alongside bias_gap = .mean - median_fc, and displays rows 1, 12, 13, and 24 (Month, .mean, median_fc, bias_gap). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-6-answer
+#| echo: true
+souvenirs |>
+  model(log_snaive = SNAIVE(log(Sales) ~ drift())) |>
+  forecast(h = "2 years") |>
+  mutate(
+    median_fc = median(Sales),
+    bias_gap = .mean - median_fc
+  ) |>
+  as_tibble() |>
+  select(Month, .mean, median_fc, bias_gap) |>
+  slice(c(1, 12, 13, 24))
+```
+
+###
+
+Under a log transformation ($\lambda = 0$), **fable** automatically applies the factor $1 + \sigma_h^2 / 2$ so `.mean` represents the unbiased mean: the adjustment adds `\$346` in `1994 Jan` (`\$14,016` vs `\$13,671`) and `\$9,555` in `1995 Dec` (`\$195,970` vs `\$186,416`) as both seasonal scale and multi-step variance grow.
+
+### Exercise 7
+
+Additive decomposition forecasting predicts the seasonal component via seasonal naive while applying any non-seasonal model to the seasonally adjusted series `season_adjust`. Replace the code in that chunk so that it filters `us_employment` to `"Retail Trade"` from January `1990` onward, fits two robust STL decomposition models (trend window `7`) named `STL_Naive` (naive on `season_adjust`) and `STL_Drift` (random walk with drift on `season_adjust`), forecasts `2` years ahead, and displays `.model`, `Month`, and `.mean` for rows `1`, `12`, `24`, `25`, `36`, and `48`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-7
+#| echo: false
+learnr2::question(
+  "Additive decomposition forecasting predicts the seasonal component via seasonal naive while applying any non-seasonal model to the seasonally adjusted series season_adjust. Replace the code in that chunk so that it filters us_employment to \"Retail Trade\" from January 1990 onward, fits two robust STL decomposition models (trend window 7) named STL_Naive (naive on season_adjust) and STL_Drift (random walk with drift on season_adjust), forecasts 2 years ahead, and displays .model, Month, and .mean for rows 1, 12, 24, 25, 36, and 48. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-7-answer
+#| echo: true
+us_employment |>
+  filter(year(Month) >= 1990, Title == "Retail Trade") |>
+  model(
+    STL_Naive = decomposition_model(
+      STL(Employed ~ trend(window = 7), robust = TRUE),
+      NAIVE(season_adjust)
+    ),
+    STL_Drift = decomposition_model(
+      STL(Employed ~ trend(window = 7), robust = TRUE),
+      RW(season_adjust ~ drift())
+    )
+  ) |>
+  forecast(h = "2 years") |>
+  as_tibble() |>
+  slice(c(1, 12, 24, 25, 36, 48)) |>
+  select(.model, Month, .mean)
+```
+
+###
+
+Reseasonalizing automatically adds the last year's STL seasonal offsets back onto each forecast: `STL_Naive` repeats `15,611` thousand jobs in both `2020 Sep` and `2021 Sep`, whereas `STL_Drift` lifts September retail payrolls from `15,692` thousand (`2020 Sep`) to `15,773` thousand (`2021 Sep`).
+
+### Exercise 8
+
+Update that chunk so that instead of forecasting, it augments `STL_Naive` and `STL_Drift` on US `"Retail Trade"` employment (`1990` onward) and runs the lag-24 Ljung-Box portmanteau test on `.innov`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-8
+#| echo: false
+learnr2::question(
+  "Update that chunk so that instead of forecasting, it augments STL_Naive and STL_Drift on US \"Retail Trade\" employment (1990 onward) and runs the lag-24 Ljung-Box portmanteau test on .innov. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-8-answer
+#| echo: true
+us_employment |>
+  filter(year(Month) >= 1990, Title == "Retail Trade") |>
+  model(
+    STL_Naive = decomposition_model(
+      STL(Employed ~ trend(window = 7), robust = TRUE),
+      NAIVE(season_adjust)
+    ),
+    STL_Drift = decomposition_model(
+      STL(Employed ~ trend(window = 7), robust = TRUE),
+      RW(season_adjust ~ drift())
+    )
+  ) |>
+  augment() |>
+  features(.innov, ljung_box, lag = 24)
+```
+
+###
+
+Both decomposition benchmarks yield `lb_stat = 216` (`lb_pvalue = 0`), signaling substantial serial correlation in the seasonally adjusted changes that exponential smoothing and ARIMA models in later chapters are designed to capture.
+
+### Exercise 9
+
+With random seed `1`, replace the code in that chunk so that it simulates `5` bootstrapped 30-trading-day sample paths from the `Naive` model on `2015` `"GOOG"` closing prices `Close` and plots the historical `2015` trajectory alongside the `5` colored future paths across `trading_day` without a legend. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-9
+#| echo: false
+learnr2::question(
+  "With random seed 1, replace the code in that chunk so that it simulates 5 bootstrapped 30-trading-day sample paths from the Naive model on 2015 \"GOOG\" closing prices Close and plots the historical 2015 trajectory alongside the 5 colored future paths across trading_day without a legend. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-9-answer
+#| echo: true
+#| fig-alt: "Line chart of 2015 Google closing stock prices across 252 trading days followed by five colored 30-day bootstrapped naive sample paths through trading day 282. Historical prices climb from roughly 500 dollars to 759 dollars with a sharp jump near trading day 136, and the five resampled trajectories fan out between roughly 700 and 860 dollars."
+set.seed(1)
+goog_2015 <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) == 2015) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE)
+
+goog_sim <- goog_2015 |>
+  model(Naive = NAIVE(Close)) |>
+  generate(h = 30, times = 5, bootstrap = TRUE)
+
+goog_2015 |>
+  ggplot(aes(x = trading_day)) +
+  geom_line(aes(y = Close)) +
+  geom_line(aes(y = .sim, colour = factor(.rep)), data = goog_sim) +
+  guides(colour = "none")
+```
+
+###
+
+Each simulated trajectory cumulatively adds randomly drawn historical one-step shocks to `\$758.88`, illustrating visually why uncertainty fans out as the forecast horizon lengthens and why resampling occasional 16% jumps produces upward-skewed fan charts.
+
+### Exercise 10
+
+Replace the code in that chunk so that it fits `Mean`, `Naive`, `Seasonal_naive`, and `Drift` to quarterly Australian `Beer` production (`aus_production`) from `1992 Q1` through `2006 Q4`, forecasts `14` quarters ahead (`2007 Q1` through `2010 Q2`), and plots the four point-forecast curves without prediction ribbons over the observed `1992 Q1`–`2010 Q2` series. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits Mean, Naive, Seasonal_naive, and Drift to quarterly Australian Beer production (aus_production) from 1992 Q1 through 2006 Q4, forecasts 14 quarters ahead (2007 Q1 through 2010 Q2), and plots the four point-forecast curves without prediction ribbons over the observed 1992 Q1 to 2010 Q2 series. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-10-answer
+#| echo: true
+#| fig-alt: "Time series plot of Australian quarterly beer production from 1992 Q1 to 2010 Q2 with 14-quarter point forecasts from Mean, Naive, Seasonal_naive, and Drift starting in 2007 Q1. Only Seasonal_naive follows the recurring 400 to 500 megalitre seasonal cycle, while Naive and Drift stay near the 2006 Q4 summer peak of 491 megalitres and Mean sits flat near 436 megalitres."
+beer_recent <- aus_production |>
+  filter(year(Quarter) >= 1992)
+
+beer_recent |>
+  filter_index("1992 Q1" ~ "2006 Q4") |>
+  model(
+    Mean = MEAN(Beer),
+    Naive = NAIVE(Beer),
+    Seasonal_naive = SNAIVE(Beer),
+    Drift = RW(Beer ~ drift())
+  ) |>
+  forecast(h = 14) |>
+  autoplot(beer_recent, level = NULL)
+```
+
+###
+
+Because the training sample ends in `2006 Q4`—Australian summer's seasonal high—`Naive` and `Drift` project near-peak volume across every future quarter, whereas `Seasonal_naive` tracks the ~100-megalitre swing between winter troughs and Q4 highs.
+
+### Exercise 11
+
+Improve the quarterly `Beer` benchmark comparison plot into a publication-ready graphic. Display observed history from `2000 Q1` onward so the `2007 Q1`–`2010 Q2` holdout period stands out clearly, use clean legend names (`"Mean"`, `"Naive"`, `"Seasonal naive"`, `"Drift"`), format the y-axis with commas, add descriptive axis and legend titles, an informative title and subtitle summarizing why seasonal naive dominates the non-seasonal benchmarks, a minimal theme, and a source caption citing `aus_production`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-11
+#| echo: false
+learnr2::question(
+  "Improve the quarterly Beer benchmark comparison plot into a publication-ready graphic. Display observed history from 2000 Q1 onward so the 2007 Q1 to 2010 Q2 holdout period stands out clearly, use clean legend names (\"Mean\", \"Naive\", \"Seasonal naive\", \"Drift\"), format the y-axis with commas, add descriptive axis and legend titles, an informative title and subtitle summarizing why seasonal naive dominates the non-seasonal benchmarks, a minimal theme, and a source caption citing aus_production. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-11-answer
+#| echo: true
+#| fig-alt: "Polished time series chart of quarterly Australian beer output from 2000 Q1 through 2010 Q2 comparing actual megalitres in black against 14-quarter Mean, Naive, Seasonal naive, and Drift forecasts trained on 1992 Q1 to 2006 Q4. Seasonal naive closely shadows every quarterly peak near 490 megalitres and winter trough near 380 megalitres, while Naive and Drift hover near 491 to 500 megalitres and Mean stays flat at 436 megalitres."
+aus_production |>
+  filter_index("1992 Q1" ~ "2006 Q4") |>
+  model(
+    Mean = MEAN(Beer),
+    Naive = NAIVE(Beer),
+    `Seasonal naive` = SNAIVE(Beer),
+    Drift = RW(Beer ~ drift())
+  ) |>
+  forecast(h = 14) |>
+  autoplot(
+    aus_production |> filter(year(Quarter) >= 2000),
+    level = NULL
+  ) +
+  scale_y_continuous(labels = label_comma()) +
+  theme_minimal() +
+  labs(
+    title = "Benchmark Forecasts for Australian Quarterly Beer Production (2007 Q1–2010 Q2)",
+    subtitle = "Trained on 1992 Q1–2006 Q4, only seasonal naive captures the ~100-megalitre Q4 summer surge",
+    x = "Quarter",
+    y = "Beer Production (Megalitres)",
+    colour = "Benchmark",
+    caption = "Source: Australian Bureau of Statistics, tsibbledata::aus_production"
+  )
+```
+
+###
+
+Zooming in on `2000 Q1`–`2010 Q2` reveals both why `Seasonal naive` crushes non-seasonal baselines and where a mild downward drift in Q4 beer consumption still leaves room for exponential smoothing or ARIMA refinement.
+
+### Exercise 12
+
+Commit and push all your work so far with a descriptive commit message:
+
+```default
+Complete benchmark models, residual diagnostics, and interval exercises
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: benchmark-models-residuals-and-intervals-12
+#| echo: false
+learnr2::question(
+  "Commit and push all your work so far with a descriptive commit message: Complete benchmark models, residual diagnostics, and interval exercises In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+a4c8e21 Complete benchmark models, residual diagnostics, and interval exercises
+7b31d09 Load fpp3 and scales in analysis.qmd
+1e90f42 Initial commit with analysis.qmd and .gitignore
+```
+
+###
+
+Saving clean checkpoints after each modeling milestone ensures you can always trace or revert changes as your forecasting document grows.
+
+## Point, Distributional, and Cross-Validation Accuracy
+
+In-sample residuals inevitably understate real predictive risk because model parameters have already seen the training data. Genuine model comparison relies on out-of-sample forecast errors across held-out test sets or rolling cross-validation origins—scored with `RMSE`, `MAE`, `MAPE`, and `MASE` for point predictions, and quantile scores, Winkler scores, and `CRPS` for full forecast distributions.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that filters `aus_production` from `1992` onward, trains `Mean`, `Naive`, `Seasonal_naive`, and `Drift` models on `Beer` through `2007 Q4` (`64` quarters), generates `10`-quarter forecasts covering `2008 Q1`–`2010 Q2`, and computes out-of-sample `RMSE`, `MAE`, `MAPE`, `MASE`, and `RMSSE` sorted from lowest to highest `RMSE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that filters aus_production from 1992 onward, trains Mean, Naive, Seasonal_naive, and Drift models on Beer through 2007 Q4 (64 quarters), generates 10-quarter forecasts covering 2008 Q1 to 2010 Q2, and computes out-of-sample RMSE, MAE, MAPE, MASE, and RMSSE sorted from lowest to highest RMSE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-1-answer
+#| echo: true
+beer_recent <- aus_production |>
+  filter(year(Quarter) >= 1992)
+
+beer_recent |>
+  filter(year(Quarter) <= 2007) |>
+  model(
+    Mean = MEAN(Beer),
+    Naive = NAIVE(Beer),
+    Seasonal_naive = SNAIVE(Beer),
+    Drift = RW(Beer ~ drift())
+  ) |>
+  forecast(h = 10) |>
+  accuracy(beer_recent) |>
+  select(.model, .type, RMSE, MAE, MAPE, MASE, RMSSE) |>
+  arrange(RMSE)
+```
+
+###
+
+Across the `10` holdout quarters, `Seasonal_naive` achieves `RMSE = 14.3` megalitres, `MAE = 13.4`, `MAPE = 3.17%`, and `MASE = 0.937` (`RMSSE = 0.853`), cutting forecast error to roughly one-third of `Mean` (`RMSE = 38.4`, `MASE = 2.44`) and less than one-quarter of `Naive` (`62.7`) and `Drift` (`64.9`).
+
+### Exercise 2
+
+Replace the code in that chunk so that it stacks the in-sample `Training` accuracy and `10`-quarter `Test` accuracy for those four `Beer` models (`1992`–`2007` train, `2008 Q1`–`2010 Q2` test) and reshapes `.type` across columns for both `RMSE` and `MASE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it stacks the in-sample Training accuracy and 10-quarter Test accuracy for those four Beer models (1992 to 2007 train, 2008 Q1 to 2010 Q2 test) and reshapes .type across columns for both RMSE and MASE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-2-answer
+#| echo: true
+beer_recent <- aus_production |>
+  filter(year(Quarter) >= 1992)
+
+beer_models <- beer_recent |>
+  filter(year(Quarter) <= 2007) |>
+  model(
+    Mean = MEAN(Beer),
+    Naive = NAIVE(Beer),
+    Seasonal_naive = SNAIVE(Beer),
+    Drift = RW(Beer ~ drift())
+  )
+
+bind_rows(
+  accuracy(beer_models),
+  beer_models |> forecast(h = 10) |> accuracy(beer_recent)
+) |>
+  select(.model, .type, RMSE, MASE) |>
+  pivot_wider(names_from = .type, values_from = c(RMSE, MASE)) |>
+  arrange(RMSE_Test)
+```
+
+###
+
+By definition, `MASE` divides absolute errors by the training-set seasonal naive `MAE`, fixing `MASE_Training = 1.00` (`RMSE_Training = 16.8`) for `Seasonal_naive` while any `MASE_Test < 1` (`0.937`) indicates errors smaller than the average historical one-year seasonal change.
+
+### Exercise 3
+
+Now evaluate non-seasonal point forecasts on `"GOOG"` trading sessions. Replace the code in that chunk so that it filters `gafa_stock` to `"GOOG"` from `2015` onward with regular index `trading_day`, fits `Mean`, `Naive`, and `Drift` on the `252` trading days of `2015`, forecasts onto the `19` trading days of January `2016`, and reports `RMSE`, `MAE`, `MAPE`, and `MASE` sorted by `RMSE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-3
+#| echo: false
+learnr2::question(
+  "Now evaluate non-seasonal point forecasts on \"GOOG\" trading sessions. Replace the code in that chunk so that it filters gafa_stock to \"GOOG\" from 2015 onward with regular index trading_day, fits Mean, Naive, and Drift on the 252 trading days of 2015, forecasts onto the 19 trading days of January 2016, and reports RMSE, MAE, MAPE, and MASE sorted by RMSE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-3-answer
+#| echo: true
+goog_stock <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) >= 2015) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE)
+
+goog_2015 <- goog_stock |> filter(year(Date) == 2015)
+goog_jan16 <- goog_stock |> filter(yearmonth(Date) == yearmonth("2016 Jan"))
+
+goog_2015 |>
+  model(
+    Mean = MEAN(Close),
+    Naive = NAIVE(Close),
+    Drift = RW(Close ~ drift())
+  ) |>
+  forecast(new_data = goog_jan16) |>
+  accuracy(goog_stock) |>
+  select(.model, RMSE, MAE, MAPE, MASE) |>
+  arrange(RMSE)
+```
+
+###
+
+Because Google stock pulled back during January `2016` instead of extending `2015`'s upward trend, `Naive` wins every point metric (`RMSE = $43.4`, `MAE = $40.4`, `MAPE = 5.67%`, `MASE = 5.67`) ahead of `Drift` (`RMSE = $53.1`, `MASE = 6.99`) and `Mean` (`RMSE = $118.0`, `MASE = 16.4`).
+
+### Exercise 4
+
+Quantile scores (pinball loss) weight over- and under-prediction asymmetrically to evaluate specific percentiles of a forecast distribution. Replace the code in that chunk so that it evaluates January `2016` `"GOOG"` quantile scores at probability levels `0.10`, `0.50`, and `0.90` (`qs_10`, `qs_50`, and `qs_90`) across `Mean`, `Naive`, and `Drift`, sorted by `qs_10`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-4
+#| echo: false
+learnr2::question(
+  "Quantile scores (pinball loss) weight over- and under-prediction asymmetrically to evaluate specific percentiles of a forecast distribution. Replace the code in that chunk so that it evaluates January 2016 \"GOOG\" quantile scores at probability levels 0.10, 0.50, and 0.90 (qs_10, qs_50, and qs_90) across Mean, Naive, and Drift, sorted by qs_10. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-4-answer
+#| echo: true
+goog_stock <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) >= 2015) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE)
+
+goog_fc <- goog_stock |>
+  filter(year(Date) == 2015) |>
+  model(
+    Mean = MEAN(Close),
+    Naive = NAIVE(Close),
+    Drift = RW(Close ~ drift())
+  ) |>
+  forecast(new_data = goog_stock |> filter(yearmonth(Date) == yearmonth("2016 Jan")))
+
+goog_fc |>
+  accuracy(goog_stock, list(qs_10 = quantile_score), probs = 0.10) |>
+  left_join(
+    goog_fc |> accuracy(goog_stock, list(qs_50 = quantile_score), probs = 0.50),
+    by = c(".model", "Symbol", ".type")
+  ) |>
+  left_join(
+    goog_fc |> accuracy(goog_stock, list(qs_90 = quantile_score), probs = 0.90),
+    by = c(".model", "Symbol", ".type")
+  ) |>
+  arrange(qs_10)
+```
+
+###
+
+At $p = 0.50$, the pinball loss `qs_50` matches `MAE` (`40.4` for `Naive`, `49.8` for `Drift`, `117.0` for `Mean`), while `Naive` also records the lowest lower-tail loss (`qs_10 = 9.55` vs `17.3` for `Drift`) during January's sell-off.
+
+### Exercise 5
+
+The Winkler score rewards narrow prediction intervals while adding a penalty of $(2 / \alpha)$ per dollar whenever an actual observation falls outside the $100(1 - \alpha)\%$ interval. Update that chunk to compute 80% and 95% Winkler scores (`winkler_80` and `winkler_95`) on the January `2016` `"GOOG"` forecasts for `Mean`, `Naive`, and `Drift`, sorted by `winkler_80`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-5
+#| echo: false
+learnr2::question(
+  "The Winkler score rewards narrow prediction intervals while adding a penalty of (2 / alpha) per dollar whenever an actual observation falls outside the 100(1 - alpha)% interval. Update that chunk to compute 80% and 95% Winkler scores (winkler_80 and winkler_95) on the January 2016 \"GOOG\" forecasts for Mean, Naive, and Drift, sorted by winkler_80. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-5-answer
+#| echo: true
+goog_stock <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) >= 2015) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE)
+
+goog_fc <- goog_stock |>
+  filter(year(Date) == 2015) |>
+  model(
+    Mean = MEAN(Close),
+    Naive = NAIVE(Close),
+    Drift = RW(Close ~ drift())
+  ) |>
+  forecast(new_data = goog_stock |> filter(yearmonth(Date) == yearmonth("2016 Jan")))
+
+goog_fc |>
+  accuracy(goog_stock, list(winkler_80 = winkler_score), level = 80) |>
+  left_join(
+    goog_fc |> accuracy(goog_stock, list(winkler_95 = winkler_score), level = 95),
+    by = c(".model", "Symbol", ".type")
+  ) |>
+  arrange(winkler_80)
+```
+
+###
+
+`Naive` delivers the sharpest, best-calibrated intervals at both coverage targets (`winkler_80 = 131` and `winkler_95 = 132`), whereas `Drift`'s upward-tilted 80% band misses January's drop more frequently (`winkler_80 = 180`, `winkler_95 = 148`).
+
+### Exercise 6
+
+Averaging quantile scores across every probability $p \in (0, 1)$ yields the Continuous Ranked Probability Score (`crps`), and skill scores express proportional improvement relative to the automatic naive or seasonal naive benchmark. Replace the code in that chunk so that it computes `crps` and `crps_skill` for both the January `2016` `"GOOG"` models and the `2008 Q1`–`2010 Q2` `Beer` models (`1992`–`2007` train) and stacks them into a single table (`series`, `.model`, `crps`, `crps_skill`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-6
+#| echo: false
+learnr2::question(
+  "Averaging quantile scores across every probability p in (0, 1) yields the Continuous Ranked Probability Score (crps), and skill scores express proportional improvement relative to the automatic naive or seasonal naive benchmark. Replace the code in that chunk so that it computes crps and crps_skill for both the January 2016 \"GOOG\" models and the 2008 Q1 to 2010 Q2 Beer models (1992 to 2007 train) and stacks them into a single table (series, .model, crps, crps_skill). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-6-answer
+#| echo: true
+goog_stock <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) >= 2015) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE)
+
+goog_scores <- goog_stock |>
+  filter(year(Date) == 2015) |>
+  model(Mean = MEAN(Close), Naive = NAIVE(Close), Drift = RW(Close ~ drift())) |>
+  forecast(new_data = goog_stock |> filter(yearmonth(Date) == yearmonth("2016 Jan"))) |>
+  accuracy(goog_stock, list(crps = CRPS, crps_skill = skill_score(CRPS))) |>
+  transmute(series = "GOOG", .model, crps, crps_skill)
+
+beer_recent <- aus_production |> filter(year(Quarter) >= 1992)
+beer_scores <- beer_recent |>
+  filter(year(Quarter) <= 2007) |>
+  model(
+    Mean = MEAN(Beer),
+    Naive = NAIVE(Beer),
+    Seasonal_naive = SNAIVE(Beer),
+    Drift = RW(Beer ~ drift())
+  ) |>
+  forecast(h = 10) |>
+  accuracy(beer_recent, list(crps = CRPS, crps_skill = skill_score(CRPS))) |>
+  transmute(series = "Beer", .model, crps, crps_skill)
+
+bind_rows(goog_scores, beer_scores)
+```
+
+###
+
+Skill scores automatically benchmark non-seasonal `"GOOG"` against `Naive` (`crps = 26.5`, `crps_skill = 0`, with `Drift` `26.6%` worse at `-0.266`) and seasonal `Beer` against `Seasonal_naive` (`crps = 8.71`, `crps_skill = 0`, with non-seasonal models `-1.58` to `-4.49` worse), enabling unit-free distributional comparisons across dollars and megalitres.
+
+### Exercise 7
+
+Rolling-origin time series cross-validation evaluates a model across many expanding training windows rather than a single split. Replace the code in that chunk so that it takes `2015` `"GOOG"` closing prices, drops the final `8` rows so future horizons exist inside `2015`, creates expanding training sets starting at `.init = 60` advancing by `.step = 5` (`37` origins), fits `Naive` and `Drift`, and stacks 1-step cross-validated `Test` metrics (`RMSE`, `MAE`, `MAPE`, `MASE`) with full-sample `Training` metrics. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-7
+#| echo: false
+learnr2::question(
+  "Rolling-origin time series cross-validation evaluates a model across many expanding training windows rather than a single split. Replace the code in that chunk so that it takes 2015 \"GOOG\" closing prices, drops the final 8 rows so future horizons exist inside 2015, creates expanding training sets starting at .init = 60 advancing by .step = 5 (37 origins), fits Naive and Drift, and stacks 1-step cross-validated Test metrics (RMSE, MAE, MAPE, MASE) with full-sample Training metrics. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-7-answer
+#| echo: true
+goog_2015 <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) == 2015) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE)
+
+goog_cv <- goog_2015 |>
+  slice(1:(n() - 8)) |>
+  stretch_tsibble(.init = 60, .step = 5)
+
+bind_rows(
+  goog_cv |>
+    model(Naive = NAIVE(Close), Drift = RW(Close ~ drift())) |>
+    forecast(h = 1) |>
+    accuracy(goog_2015),
+  goog_2015 |>
+    model(Naive = NAIVE(Close), Drift = RW(Close ~ drift())) |>
+    accuracy()
+) |>
+  select(.model, .type, RMSE, MAE, MAPE, MASE) |>
+  arrange(.type, .model)
+```
+
+###
+
+Across the `37` rolling origins, 1-step cross-validated `RMSE` (`\$18.3` for both models) and `MAE` (`\$9.51` for `Naive`, `\$9.61` for `Drift`) sit noticeably above full-sample `Training` `RMSE` (`\$11.2` and `\$11.1`) and `MAE` (`\$7.13` and `\$7.16`), confirming that in-sample fit overstates true predictive accuracy.
+
+### Exercise 8
+
+Update that chunk to forecast `8` trading days ahead from each of the `37` rolling origins on `2015` `"GOOG"` closing prices, label each step `h` (`1` to `8`) within every `.id` and `.model` group, convert back to a fable, compute cross-validated `RMSE` and `MAE` by `h` and `.model`, and display horizons `1`, `4`, and `8` sorted by `h` and `.model`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-8
+#| echo: false
+learnr2::question(
+  "Update that chunk to forecast 8 trading days ahead from each of the 37 rolling origins on 2015 \"GOOG\" closing prices, label each step h (1 to 8) within every .id and .model group, convert back to a fable, compute cross-validated RMSE and MAE by h and .model, and display horizons 1, 4, and 8 sorted by h and .model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-8-answer
+#| echo: true
+goog_2015 <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) == 2015) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE)
+
+goog_2015 |>
+  slice(1:(n() - 8)) |>
+  stretch_tsibble(.init = 60, .step = 5) |>
+  model(Naive = NAIVE(Close), Drift = RW(Close ~ drift())) |>
+  forecast(h = 8) |>
+  group_by(.id, .model) |>
+  mutate(h = row_number()) |>
+  ungroup() |>
+  as_fable(response = "Close", distribution = Close) |>
+  accuracy(goog_2015, by = c("h", ".model")) |>
+  filter(h %in% c(1, 4, 8)) |>
+  select(.model, h, RMSE, MAE) |>
+  arrange(h, .model)
+```
+
+###
+
+Multi-step cross-validation quantifies how rapidly random-walk uncertainty compounds: `Naive` `RMSE` nearly doubles from `\$18.3` at `h = 1` (`MAE = $9.51`) to `\$20.2` at `h = 4` (`MAE = $14.5`) and `\$34.5` at `h = 8` (`MAE = $23.1`), edging `Drift` at step 8 (`RMSE = $34.7`, `MAE = $23.3`).
+
+### Exercise 9
+
+Point and distributional rankings do not always agree when trend behavior shifts. Replace the code in that chunk so that it filters `us_employment` to `"Retail Trade"` from `1990` onward, trains `Seasonal_naive`, `STL_Naive`, and `STL_Drift` (robust STL with trend window `7`) through December `2017`, forecasts onto the remaining `21` months (`2018 Jan`–`2019 Sep`), and reports `RMSE`, `MAE`, `MASE`, `CRPS`, and `CRPS` skill (`skill`) sorted by `RMSE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-9
+#| echo: false
+learnr2::question(
+  "Point and distributional rankings do not always agree when trend behavior shifts. Replace the code in that chunk so that it filters us_employment to \"Retail Trade\" from 1990 onward, trains Seasonal_naive, STL_Naive, and STL_Drift (robust STL with trend window 7) through December 2017, forecasts onto the remaining 21 months (2018 Jan to 2019 Sep), and reports RMSE, MAE, MASE, CRPS, and CRPS skill (skill) sorted by RMSE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-9-answer
+#| echo: true
+us_retail_emp <- us_employment |>
+  filter(year(Month) >= 1990, Title == "Retail Trade")
+
+retail_train <- us_retail_emp |>
+  filter(year(Month) <= 2017)
+
+retail_train |>
+  model(
+    Seasonal_naive = SNAIVE(Employed),
+    STL_Naive = decomposition_model(
+      STL(Employed ~ trend(window = 7), robust = TRUE),
+      NAIVE(season_adjust)
+    ),
+    STL_Drift = decomposition_model(
+      STL(Employed ~ trend(window = 7), robust = TRUE),
+      RW(season_adjust ~ drift())
+    )
+  ) |>
+  forecast(new_data = anti_join(us_retail_emp, retail_train, by = "Month")) |>
+  accuracy(
+    us_retail_emp,
+    list(RMSE = RMSE, MAE = MAE, MASE = MASE, CRPS = CRPS, skill = skill_score(CRPS))
+  ) |>
+  select(.model, RMSE, MAE, MASE, CRPS, skill) |>
+  arrange(RMSE)
+```
+
+###
+
+Because US retail hiring plateaued in `2018`–`2019`, `Seasonal_naive` posts the lowest point error (`RMSE = 56.1`, `MASE = 0.184`), yet `STL_Naive` (`CRPS = 49.5`, `skill = 0.402`) and `STL_Drift` (`CRPS = 50.4`, `skill = 0.392`) improve distributional accuracy by 40% over `Seasonal_naive` (`CRPS = 82.9`) because STL removes multi-decade trend shifts that inflate raw year-over-year residual variance.
+
+### Exercise 10
+
+Replace the code in that chunk so that it plots the January `2016` `"GOOG"` closing price forecasts (`Mean`, `Naive`, and `Drift` trained on `2015`) without prediction ribbons alongside the observed `"GOOG"` closing prices from October `2015` through January `2016`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots the January 2016 \"GOOG\" closing price forecasts (Mean, Naive, and Drift trained on 2015) without prediction ribbons alongside the observed \"GOOG\" closing prices from October 2015 through January 2016. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-10-answer
+#| echo: true
+#| fig-alt: "Line chart of Google closing stock prices from October 2015 through January 2016 with 19-day Mean, Naive, and Drift holdout forecasts starting after trading day 252. Actual January 2016 prices drop from 759 dollars toward roughly 700 to 745 dollars, leaving Naive closest to the observed path while Drift climbs upward toward 777 dollars and Mean sits far below near 602 dollars."
+goog_stock <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) >= 2015) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE)
+
+goog_stock |>
+  filter(year(Date) == 2015) |>
+  model(
+    Mean = MEAN(Close),
+    Naive = NAIVE(Close),
+    Drift = RW(Close ~ drift())
+  ) |>
+  forecast(new_data = goog_stock |> filter(yearmonth(Date) == yearmonth("2016 Jan"))) |>
+  autoplot(
+    goog_stock |> filter(Date >= as.Date("2015-10-01"), Date <= as.Date("2016-01-31")),
+    level = NULL
+  )
+```
+
+###
+
+Visualizing the late-2015 rally and January 2016 pullback side by side makes the accuracy table intuitive: `Mean` anchors near `\$602`, `Drift` climbs away from the sell-off toward `\$777`, and flat `Naive` at `\$758.88` incurs the smallest holdout error.
+
+### Exercise 11
+
+Refine the `"GOOG"` holdout evaluation plot into a publication-quality graphic. Plot the `Naive` model's 80% and 95% prediction intervals over the October `2015`–January `2016` observed trajectory and overlay the `Drift` point forecast as a dashed red reference curve so readers can see both distributional coverage and point-forecast divergence. Format the y-axis in US dollars, add clear axis titles, an informative title and subtitle citing `Naive` `RMSE = $43.4` and `CRPS = 26.5` versus `Drift` `RMSE = $53.1`, a minimal theme, and a source caption naming `gafa_stock`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-11
+#| echo: false
+learnr2::question(
+  "Refine the \"GOOG\" holdout evaluation plot into a publication-quality graphic. Plot the Naive model's 80% and 95% prediction intervals over the October 2015 to January 2016 observed trajectory and overlay the Drift point forecast as a dashed red reference curve so readers can see both distributional coverage and point-forecast divergence. Format the y-axis in US dollars, add clear axis titles, an informative title and subtitle citing Naive RMSE = 43.4 dollars and CRPS = 26.5 versus Drift RMSE = 53.1 dollars, a minimal theme, and a source caption naming gafa_stock. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-11-answer
+#| echo: true
+#| fig-alt: "Polished forecast evaluation chart of Google closing stock prices from October 2015 through January 2016 showing the Naive benchmark 80% and 95% prediction intervals in blue, actual January 2016 prices in black, and the upward-sloping Drift point forecast as a dashed red line. Actual January prices dip from 759 dollars to near 700 dollars near the lower edge of the 95% Naive interval before rebounding toward 743 dollars, visually explaining why Naive beats Drift on both RMSE (43.4 vs. 53.1 dollars) and CRPS (26.5 vs. 33.5)."
+goog_stock <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) >= 2015) |>
+  mutate(trading_day = row_number()) |>
+  update_tsibble(index = trading_day, regular = TRUE)
+
+goog_2015 <- goog_stock |> filter(year(Date) == 2015)
+goog_jan16 <- goog_stock |> filter(yearmonth(Date) == yearmonth("2016 Jan"))
+
+drift_fc <- goog_2015 |>
+  model(Drift = RW(Close ~ drift())) |>
+  forecast(new_data = goog_jan16) |>
+  as_tibble()
+
+goog_2015 |>
+  model(Naive = NAIVE(Close)) |>
+  forecast(new_data = goog_jan16) |>
+  autoplot(
+    goog_stock |> filter(Date >= as.Date("2015-10-01"), Date <= as.Date("2016-01-31")),
+    level = c(80, 95)
+  ) +
+  geom_line(
+    data = drift_fc,
+    aes(x = trading_day, y = .mean),
+    colour = "#c0392b",
+    linetype = "dashed",
+    linewidth = 0.8
+  ) +
+  scale_y_continuous(labels = label_dollar()) +
+  theme_minimal() +
+  labs(
+    title = "Google Daily Closing Price Holdout Evaluation (Oct 2015–Jan 2016)",
+    subtitle = "Naive (RMSE = $43.4, CRPS = 26.5) beats dashed Drift (RMSE = $53.1) as January 2016 shares pull back",
+    x = "Sequential Trading Day (2015 = Days 1–252, Jan 2016 = Days 253–271)",
+    y = "Closing Share Price (USD)",
+    caption = "Source: NASDAQ historical prices via Yahoo Finance, tsibbledata::gafa_stock"
+  )
+```
+
+###
+
+Even when a random-walk naive interval captures overall volatility well, January `2016`'s early dip brushed and briefly breached the 95% lower band—exactly the excursion that Winkler and `CRPS` scores measure quantitatively.
+
+### Exercise 12
+
+Commit and push your completed accuracy and cross-validation work with a descriptive commit message:
+
+```default
+Complete point, distributional, and cross-validation accuracy analysis
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: point-distributional-and-cross-validation-accuracy-12
+#| echo: false
+learnr2::question(
+  "Commit and push your completed accuracy and cross-validation work with a descriptive commit message: Complete point, distributional, and cross-validation accuracy analysis In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+9f12b64 Complete point, distributional, and cross-validation accuracy analysis
+a4c8e21 Complete benchmark models, residual diagnostics, and interval exercises
+7b31d09 Load fpp3 and scales in analysis.qmd
+```
+
+###
+
+Every forecasting model you study in later chapters—regression, exponential smoothing, ARIMA, dynamic regression, and hierarchical reconciliation—is judged through this exact diagnostic and holdout-scoring pipeline.
+
+## Summary
+
+This tutorial covered [Chapter 5: The Forecaster's Toolbox](https://otexts.com/fpp3/toolbox.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You have learned how to structure a tidy **fable** modeling pipeline, fit mean, naive, seasonal naive, and drift benchmarks, test innovation residuals for white noise with Box-Pierce and Ljung-Box tests, build normal, bootstrapped, and bias-adjusted back-transformed prediction intervals, forecast via STL decomposition, and compare models on holdout sets and rolling cross-validation origins using `RMSE`, `MAE`, `MASE`, quantile scores, Winkler scores, `CRPS`, and skill scores.
+
+For the mathematical foundations behind scaled errors such as `MASE`, read Rob J Hyndman and Anne B Koehler's 2006 *International Journal of Forecasting* article "[Another Look at Measures of Forecast Accuracy](https://doi.org/10.1016/j.ijforecast.2006.03.001)". For a thorough treatment of proper scoring rules including quantile loss and `CRPS`, consult Tilmann Gneiting and Matthias Katzfuss's 2014 review "[Probabilistic Forecasting](https://doi.org/10.1146/annurev-statistics-062713-085831)" alongside the **[fable](https://fable.tidyverts.org/)** reference documentation.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/forecasters-toolbox/blob/main/analysis.qmd`.
+
+###
+
+Hosting the complete `.qmd` source on GitHub lets collaborators verify every training split, random seed, diagnostic test, and accuracy metric behind your forecasts.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/forecasters-toolbox/`.
+
+###
+
+Publishing calibrated prediction intervals alongside point forecasts communicates both your best estimate and the range of plausible outcomes to decision-makers.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "forecasters-toolbox")
+```

@@ -1,0 +1,41 @@
+Package: hyndman.forecasting
+Title: Tutorials for Forecasting: Principles and Practice
+Version: 0.1.0
+Authors@R:
+    c(
+    person(given = "David",
+           family = "Kane",
+           role = c("aut", "cre", "cph"),
+           email = "dave.kane@gmail.com",
+           comment = c(ORCID = "0000-0002-6660-3934")))
+Description: Collection of tutorials, one per chapter, accompanying
+    'Forecasting: Principles and Practice' (3rd edition) by Rob J Hyndman
+    and George Athanasopoulos. Students work through each chapter's tidy
+    time series graphics, STL decomposition, time series features, ETS,
+    ARIMA, dynamic regression, and hierarchical reconciliation methods in R
+    with the tidyverts packages, using AI to build an analysis in their own
+    Quarto document. Built with the 'learnr2' package.
+Depends: R (>= 4.1.0)
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Config/testthat/edition: 3
+BugReports: https://github.com/learnr2-tutorials/hyndman.forecasting/issues
+URL: https://learnr2-tutorials.github.io/hyndman.forecasting/, https://github.com/learnr2-tutorials/hyndman.forecasting
+Imports:
+    learnr2
+Suggests:
+    GGally,
+    broom,
+    fpp3,
+    knitr,
+    patchwork,
+    quarto,
+    scales,
+    testthat,
+    tidyverse,
+    tsibble,
+    tsibbledata
+SystemRequirements: Quarto command line tool
+    (https://github.com/quarto-dev/quarto-cli).
+Config/roxygen2/version: 8.1.2

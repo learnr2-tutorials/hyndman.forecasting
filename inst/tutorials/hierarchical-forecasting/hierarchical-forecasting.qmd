@@ -1,0 +1,1486 @@
+---
+title: "Forecasting Hierarchical and Grouped Time Series"
+subtitle: "Nested, crossed, and mixed aggregation structures, single-level approaches, and Minimum Trace forecast reconciliation."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 11
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(fpp3)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 11: Forecasting Hierarchical and Grouped Time Series](https://otexts.com/fpp3/hierarchical-forecasting.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn how to build nested, crossed, and mixed time series structures, compare bottom-up, top-down, and middle-out disaggregation rules, and compute coherent point and probabilistic forecasts via Minimum Trace reconciliation.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `hierarchical-forecasting`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Forecasting Hierarchical and Grouped Time Series"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named hierarchical-forecasting. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Forecasting Hierarchical and Grouped Time Series\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Organizations routinely track collections of time series that sum across divisions, geographies, or product categories, and decision-makers expect forecasts at the regional, state, and national tiers to add up consistently. Forecasts that obey every summing identity of the collection are called *coherent*.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[fpp3](https://cran.r-project.org/package=fpp3)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, fpp3, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fpp3)
+library(scales)
+```
+
+###
+
+Loading **fpp3** attaches **[tsibble](https://tsibble.tidyverts.org/)**, **[tsibbledata](https://tsibbledata.tidyverts.org/)**, **[feasts](https://feasts.tidyverts.org/)**, **[fable](https://fable.tidyverts.org/)**, and **[fabletools](https://fabletools.tidyverts.org/)**, giving you aggregation key builders, reconciliation estimators, and the Australian `tourism` and `PBS` datasets used throughout this tutorial.
+
+## Hierarchical, Grouped, and Mixed Structures
+
+A collection of disaggregated series forms a *hierarchy* when child categories nest uniquely inside parent categories (such as tourism regions inside Australian states), a *grouped structure* when attributes cross in every combination without a unique nesting order, and a *mixed structure* when nested geographies cross with non-nested attributes such as travel purpose. Every aggregation structure satisfies $\mathbf{y}_t = \mathbf{S}\mathbf{b}_t$, where $\mathbf{b}_t$ stacks the $m$ bottom-level observations at period $t$ and the $n \times m$ summing matrix $\mathbf{S}$ maps them onto all $n$ series.
+
+### Exercise 1
+
+Add a chunk to `analysis.qmd` that shortens `State` names in `tourism` to standard abbreviations (`"ACT"`, `"NSW"`, `"NT"`, `"QLD"`, `"SA"`, `"TAS"`, `"VIC"`, `"WA"`), builds a nested `State` over `Region` hierarchy summing quarterly `Trips` (in thousands), and summarizes `total_rows`, `n_quarters`, `total_series`, `national_series`, `state_series`, and `region_series`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-1
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that shortens State names in tourism to standard abbreviations (\"ACT\", \"NSW\", \"NT\", \"QLD\", \"SA\", \"TAS\", \"VIC\", \"WA\"), builds a nested State over Region hierarchy summing quarterly Trips (in thousands), and summarizes total_rows, n_quarters, total_series, national_series, state_series, and region_series. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-1-answer
+#| echo: true
+tourism |>
+  mutate(
+    State = recode(
+      State,
+      "Australian Capital Territory" = "ACT",
+      "New South Wales" = "NSW",
+      "Northern Territory" = "NT",
+      "Queensland" = "QLD",
+      "South Australia" = "SA",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC",
+      "Western Australia" = "WA"
+    )
+  ) |>
+  aggregate_key(State / Region, Trips = sum(Trips)) |>
+  as_tibble() |>
+  summarise(
+    total_rows = n(),
+    n_quarters = n_distinct(Quarter),
+    total_series = n() / n_distinct(Quarter),
+    national_series = sum(is_aggregated(State) & is_aggregated(Region)) / n_distinct(Quarter),
+    state_series = sum(!is_aggregated(State) & is_aggregated(Region)) / n_distinct(Quarter),
+    region_series = sum(!is_aggregated(State) & !is_aggregated(Region)) / n_distinct(Quarter)
+  )
+```
+
+###
+
+Across `80` quarters (`1998 Q1` through `2017 Q4`), the geographic hierarchy contains `n = 1 + 8 + 76 = 85` time series (`6,800` rows total): `1` national series at the root, `8` state or territory series in the middle tier, and `m = 76` tourism regions at the bottom tier.
+
+### Exercise 2
+
+Replace the code in that chunk so that it checks the exact hierarchical summing constraint on `2017 Q4` in that `State` over `Region` hierarchy, reporting the series count and summed `Trips` at the national, state, and regional tiers alongside a second summary ranking the `8` states by `2017 Q4` `Trips` and national `share`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it checks the exact hierarchical summing constraint on 2017 Q4 in that State over Region hierarchy, reporting the series count and summed Trips at the national, state, and regional tiers alongside a second summary ranking the 8 states by 2017 Q4 Trips and national share. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-2-answer
+#| echo: true
+tourism_hts <- tourism |>
+  mutate(
+    State = recode(
+      State,
+      "Australian Capital Territory" = "ACT",
+      "New South Wales" = "NSW",
+      "Northern Territory" = "NT",
+      "Queensland" = "QLD",
+      "South Australia" = "SA",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC",
+      "Western Australia" = "WA"
+    )
+  ) |>
+  aggregate_key(State / Region, Trips = sum(Trips))
+
+tourism_hts |>
+  filter(Quarter == yearquarter("2017 Q4")) |>
+  as_tibble() |>
+  mutate(
+    tier = case_when(
+      is_aggregated(State) ~ "1_National",
+      is_aggregated(Region) ~ "2_States",
+      TRUE ~ "3_Regions"
+    )
+  ) |>
+  summarise(n_series = n(), sum_trips = sum(Trips), .by = tier)
+
+tourism_hts |>
+  filter(Quarter == yearquarter("2017 Q4"), !is_aggregated(State), is_aggregated(Region)) |>
+  as_tibble() |>
+  mutate(State = as.character(State), share = Trips / sum(Trips)) |>
+  select(State, Trips, share) |>
+  arrange(desc(Trips))
+```
+
+###
+
+In `2017 Q4`, all `76` bottom-level regional series sum to `27,594` thousand overnight trips, matching the sum of the `8` state totals and the single national figure. Three eastern states—`NSW` (`8,542`, or 31.0%), `VIC` (`6,865`, or 24.9%), and `QLD` (`5,814`, or 21.1%)—account for 76.9% of Australian domestic overnight travel.
+
+### Exercise 3
+
+Aggregation can hide opposing seasonal cycles across sub-regions. Replace the code in that chunk so that it filters the state-level series in `tourism` to two northern jurisdictions (`"NT"` and `"QLD"`) and two southern states (`"VIC"` and `"TAS"`), computes mean quarterly `Trips` across `1998 Q1`–`2017 Q4` for each calendar quarter (`Q1` through `Q4`), and reshapes the four quarters across columns. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-3
+#| echo: false
+learnr2::question(
+  "Aggregation can hide opposing seasonal cycles across sub-regions. Replace the code in that chunk so that it filters the state-level series in tourism to two northern jurisdictions (\"NT\" and \"QLD\") and two southern states (\"VIC\" and \"TAS\"), computes mean quarterly Trips across 1998 Q1-2017 Q4 for each calendar quarter (Q1 through Q4), and reshapes the four quarters across columns. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-3-answer
+#| echo: true
+tourism |>
+  mutate(
+    State = recode(
+      State,
+      "Northern Territory" = "NT",
+      "Queensland" = "QLD",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC"
+    )
+  ) |>
+  filter(State %in% c("NT", "QLD", "TAS", "VIC")) |>
+  as_tibble() |>
+  summarise(Trips = sum(Trips), .by = c(State, Quarter)) |>
+  mutate(qtr = paste0("Q", quarter(Quarter))) |>
+  summarise(mean_trips = mean(Trips), .by = c(State, qtr)) |>
+  pivot_wider(names_from = qtr, values_from = mean_trips) |>
+  arrange(State)
+```
+
+###
+
+Tropical northern destinations peak during the dry southern-hemisphere winter in `Q3` (`534` thousand trips in `NT` vs `206` in `Q1`, and `5,215` in `QLD` vs `4,520` in `Q1`), whereas southern temperate states peak during the warm summer months of `Q1` (`935` vs `466` in `TAS`, and `5,629` vs `4,319` in `VIC`).
+
+### Exercise 4
+
+When two attributes cross rather than nest, intermediate totals can be formed in either order. Replace the code in that chunk so that it builds a grouped structure crossing abbreviated `State` with `Purpose` on `tourism`, checks the `2017 Q4` series counts and trip sums across all four grouping levels (`Grand total`, `By State`, `By Purpose`, and `State x Purpose bottom`), and lists the four national `Purpose` totals and shares in `2017 Q4`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-4
+#| echo: false
+learnr2::question(
+  "When two attributes cross rather than nest, intermediate totals can be formed in either order. Replace the code in that chunk so that it builds a grouped structure crossing abbreviated State with Purpose on tourism, checks the 2017 Q4 series counts and trip sums across all four grouping levels (Grand total, By State, By Purpose, and State x Purpose bottom), and lists the four national Purpose totals and shares in 2017 Q4. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-4-answer
+#| echo: true
+tourism_gts <- tourism |>
+  mutate(
+    State = recode(
+      State,
+      "Australian Capital Territory" = "ACT",
+      "New South Wales" = "NSW",
+      "Northern Territory" = "NT",
+      "Queensland" = "QLD",
+      "South Australia" = "SA",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC",
+      "Western Australia" = "WA"
+    )
+  ) |>
+  aggregate_key(State * Purpose, Trips = sum(Trips))
+
+tourism_gts |>
+  filter(Quarter == yearquarter("2017 Q4")) |>
+  as_tibble() |>
+  mutate(
+    group_level = case_when(
+      is_aggregated(State) & is_aggregated(Purpose) ~ "1_Grand_total",
+      !is_aggregated(State) & is_aggregated(Purpose) ~ "2_By_State",
+      is_aggregated(State) & !is_aggregated(Purpose) ~ "3_By_Purpose",
+      TRUE ~ "4_State_x_Purpose_bottom"
+    )
+  ) |>
+  summarise(n_series = n(), sum_trips = sum(Trips), .by = group_level) |>
+  arrange(group_level)
+
+tourism_gts |>
+  filter(Quarter == yearquarter("2017 Q4"), is_aggregated(State), !is_aggregated(Purpose)) |>
+  as_tibble() |>
+  mutate(Purpose = as.character(Purpose), share = Trips / sum(Trips)) |>
+  select(Purpose, Trips, share) |>
+  arrange(desc(Trips))
+```
+
+###
+
+Crossing `8` states with `4` travel purposes yields `1 + 8 + 4 + 32 = 45` series whose `8` state margins and `4` purpose margins both sum to the same `27,594` thousand trips in `2017 Q4`. Leisure dominates national demand, led by `Holiday` (`11,211`, or 40.6%) and `Visiting` friends and relatives (`9,703`, or 35.2%), ahead of `Business` (`5,378`, or 19.5%) and `Other` (`1,302`, or 4.7%).
+
+### Exercise 5
+
+Nested geographies and crossed travel purposes can be combined into a mixed aggregation structure. Replace the code in that chunk so that it crosses the nested `State` over `Region` hierarchy with `Purpose` on `tourism` and tabulates the `2017 Q4` series count and summed `Trips` across all six structural levels (`Total`, `Purpose`, `State`, `State x Purpose`, `Region`, and `Bottom Region x Purpose`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-5
+#| echo: false
+learnr2::question(
+  "Nested geographies and crossed travel purposes can be combined into a mixed aggregation structure. Replace the code in that chunk so that it crosses the nested State over Region hierarchy with Purpose on tourism and tabulates the 2017 Q4 series count and summed Trips across all six structural levels (Total, Purpose, State, State x Purpose, Region, and Bottom Region x Purpose). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-5-answer
+#| echo: true
+tourism |>
+  mutate(
+    State = recode(
+      State,
+      "Australian Capital Territory" = "ACT",
+      "New South Wales" = "NSW",
+      "Northern Territory" = "NT",
+      "Queensland" = "QLD",
+      "South Australia" = "SA",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC",
+      "Western Australia" = "WA"
+    )
+  ) |>
+  aggregate_key((State / Region) * Purpose, Trips = sum(Trips)) |>
+  filter(Quarter == yearquarter("2017 Q4")) |>
+  as_tibble() |>
+  mutate(
+    level = case_when(
+      is_aggregated(State) & is_aggregated(Region) & is_aggregated(Purpose) ~ "1_Total",
+      is_aggregated(State) & is_aggregated(Region) & !is_aggregated(Purpose) ~ "2_Purpose",
+      !is_aggregated(State) & is_aggregated(Region) & is_aggregated(Purpose) ~ "3_State",
+      !is_aggregated(State) & is_aggregated(Region) & !is_aggregated(Purpose) ~ "4_State_x_Purpose",
+      !is_aggregated(State) & !is_aggregated(Region) & is_aggregated(Purpose) ~ "5_Region",
+      TRUE ~ "6_Bottom_Region_x_Purpose"
+    )
+  ) |>
+  summarise(n_series = n(), sum_trips = sum(Trips), .by = level) |>
+  arrange(level)
+```
+
+###
+
+Crossing `85` geographic nodes with `4` travel purposes adds `340` purpose-specific series on top of the `85` geographic totals, producing `425` series overall (`304` bottom-level region-by-purpose cells), with every single-level partition summing to `27,594` thousand trips in `2017 Q4`.
+
+### Exercise 6
+
+Verify the matrix equation $\mathbf{y}_t = \mathbf{S}\mathbf{b}_t$ explicitly on a compact $2 \times 2$ grouped slice of `tourism` (`State` in `"QLD"`, `"VIC"` and `Purpose` in `"Business"`, `"Holiday"`) in `2017 Q4`. Replace the code in that chunk so that it computes the `4` bottom-level cell totals $\mathbf{b}_t$, constructs the $9 \times 4$ summing matrix $\mathbf{S}$ (`Total`, `QLD`, `VIC`, `Business`, `Holiday`, followed by the $4 \times 4$ identity matrix), and compares $\mathbf{S}\mathbf{b}_t$ against the `9` series produced by `tourism` aggregation. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-6
+#| echo: false
+learnr2::question(
+  "Verify the matrix equation y_t = S b_t explicitly on a compact 2 x 2 grouped slice of tourism (State in \"QLD\", \"VIC\" and Purpose in \"Business\", \"Holiday\") in 2017 Q4. Replace the code in that chunk so that it computes the 4 bottom-level cell totals b_t, constructs the 9 x 4 summing matrix S (Total, QLD, VIC, Business, Holiday, followed by the 4 x 4 identity matrix), and compares S b_t against the 9 series produced by tourism aggregation. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-6-answer
+#| echo: true
+b_2017 <- tourism |>
+  mutate(State = recode(State, "Queensland" = "QLD", "Victoria" = "VIC")) |>
+  filter(
+    Quarter == yearquarter("2017 Q4"),
+    State %in% c("QLD", "VIC"),
+    Purpose %in% c("Business", "Holiday")
+  ) |>
+  as_tibble() |>
+  summarise(Trips = sum(Trips), .by = c(State, Purpose)) |>
+  arrange(State, Purpose)
+
+S_mat <- rbind(
+  Total = c(1, 1, 1, 1),
+  QLD = c(1, 1, 0, 0),
+  VIC = c(0, 0, 1, 1),
+  Business = c(1, 0, 1, 0),
+  Holiday = c(0, 1, 0, 1),
+  diag(4)
+)
+rownames(S_mat)[6:9] <- paste(b_2017$State, b_2017$Purpose, sep = "_")
+
+tibble(
+  node = rownames(S_mat),
+  matrix_trips = as.numeric(S_mat %*% b_2017$Trips)
+)
+```
+
+###
+
+Pre-multiplying $\mathbf{b}_t = (1132, 2369, 1143, 2907)'$ by the $9 \times 4$ summing matrix $\mathbf{S}$ yields the grand total (`7,552`), state subtotals (`3,502` for `QLD` and `4,050` for `VIC`), purpose subtotals (`2,275` for `Business` and `5,276` for `Holiday`), and the four bottom cells via the $4 \times 4$ identity block at the bottom of $\mathbf{S}$.
+
+### Exercise 7
+
+Inspect a three-way crossed structure in `PBS` (Australian Pharmaceutical Benefits Scheme monthly prescription counts). Replace the code in that chunk so that it filters `PBS` to `2000 Jan` onward and the three largest anatomical groups (`ATC1` in `"A"`, `"C"`, `"N"`), builds a crossed structure over `Concession`, `Type`, and `ATC1` summing `Scripts` in millions, and summarizes series counts and summed scripts in `2008 Jun` across `Grand_Total`, one-way margins (`Concession`, `Type`, `ATC1`), `Two_Way_Margins`, and `Bottom_Cells`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-7
+#| echo: false
+learnr2::question(
+  "Inspect a three-way crossed structure in PBS (Australian Pharmaceutical Benefits Scheme monthly prescription counts). Replace the code in that chunk so that it filters PBS to 2000 Jan onward and the three largest anatomical groups (ATC1 in \"A\", \"C\", \"N\"), builds a crossed structure over Concession, Type, and ATC1 summing Scripts in millions, and summarizes series counts and summed scripts in 2008 Jun across Grand_Total, one-way margins (Concession, Type, ATC1), Two_Way_Margins, and Bottom_Cells. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-7-answer
+#| echo: true
+PBS |>
+  filter(year(Month) >= 2000, ATC1 %in% c("A", "C", "N")) |>
+  aggregate_key(Concession * Type * ATC1, Scripts = sum(Scripts) / 1e6) |>
+  filter(Month == yearmonth("2008 Jun")) |>
+  as_tibble() |>
+  mutate(
+    level = case_when(
+      is_aggregated(Concession) & is_aggregated(Type) & is_aggregated(ATC1) ~ "1_Grand_Total",
+      !is_aggregated(Concession) & is_aggregated(Type) & is_aggregated(ATC1) ~ "2_Concession",
+      is_aggregated(Concession) & !is_aggregated(Type) & is_aggregated(ATC1) ~ "3_Type",
+      is_aggregated(Concession) & is_aggregated(Type) & !is_aggregated(ATC1) ~ "4_ATC1",
+      !is_aggregated(Concession) & !is_aggregated(Type) & !is_aggregated(ATC1) ~ "5_Bottom_Cells",
+      TRUE ~ "6_Two_Way_Margins"
+    )
+  ) |>
+  summarise(n_series = n(), total_scripts_m = sum(Scripts), .by = level) |>
+  arrange(level)
+```
+
+###
+
+Crossing `2` concession categories, `2` co-payment types, and `3` anatomical classes creates $(2+1)(2+1)(3+1) = 36$ time series (`12` bottom cells, `16` two-way margins across three pairs of factors, `7` one-way margins, and `1` grand total). Every complete partition sums to `8.19` million prescriptions in `2008 Jun`, while the three two-way marginal tables together sum to $3 \times 8.19 = 24.6$ million.
+
+### Exercise 8
+
+Historical top-down disaggregation splits a national forecast across states using either the *mean of quarterly shares* ($w_i = Q^{-1}\sum_{q=1}^Q s_{i,q}$, where $s_{i,q} = y_{i,q} / y_q$) or the *ratio of cumulative totals* ($\tilde{w}_i = Y_i / Y$, summing over all $Q$ training quarters first). Replace the code in that chunk so that it computes both weight formulas (`avg_hist_prop` and `prop_hist_avg`) and their difference in basis points (`diff_bp`, where 1 basis point is `0.01%`) across the `8` states in `tourism` over the `1998 Q1`–`2015 Q4` training period. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-8
+#| echo: false
+learnr2::question(
+  "Historical top-down disaggregation splits a national forecast across states using either the mean of quarterly shares or the ratio of cumulative totals across all training quarters. Replace the code in that chunk so that it computes both weight formulas (avg_hist_prop and prop_hist_avg) and their difference in basis points (diff_bp, where 1 basis point is 0.01%) across the 8 states in tourism over the 1998 Q1-2015 Q4 training period. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-8-answer
+#| echo: true
+tourism |>
+  mutate(
+    State = recode(
+      State,
+      "Australian Capital Territory" = "ACT",
+      "New South Wales" = "NSW",
+      "Northern Territory" = "NT",
+      "Queensland" = "QLD",
+      "South Australia" = "SA",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC",
+      "Western Australia" = "WA"
+    )
+  ) |>
+  filter(year(Quarter) <= 2015) |>
+  as_tibble() |>
+  summarise(Trips = sum(Trips), .by = c(Quarter, State)) |>
+  mutate(qtr_total = sum(Trips), .by = Quarter) |>
+  summarise(
+    avg_hist_prop = mean(Trips / qtr_total),
+    prop_hist_avg = sum(Trips) / sum(qtr_total),
+    diff_bp = (avg_hist_prop - prop_hist_avg) * 10000,
+    .by = State
+  ) |>
+  arrange(desc(prop_hist_avg))
+```
+
+###
+
+Both static formulas assign roughly `32.5%` of national trips to `NSW`, `22.5%` each to `VIC` and `QLD`, and `8.4%` to `WA`, differing by less than `7` basis points (`+6.99` bp in `QLD`, whose winter peak coincides with lower national volume, versus `-4.68` bp in summer-peaking `VIC`). Because static proportions freeze 1998–2015 shares, neither weight can adapt to seasonal swings or shifting state trends.
+
+### Exercise 9
+
+Plot the national and state-level quarterly `Trips` in `tourism` from `1998 Q1` to `2017 Q4` in a 3-column faceted line chart with free vertical scales (placing `"Australia"` first followed by the `8` abbreviated states). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-9
+#| echo: false
+learnr2::question(
+  "Plot the national and state-level quarterly Trips in tourism from 1998 Q1 to 2017 Q4 in a 3-column faceted line chart with free vertical scales (placing \"Australia\" first followed by the 8 abbreviated states). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-9-answer
+#| echo: true
+#| fig-alt: "Nine-panel faceted time series line chart of quarterly Australian domestic overnight trips from 1998 Q1 to 2017 Q4 for Australia overall and each of the eight states and territories on free vertical scales. National trips hold near 20,000 to 23,000 thousand until 2010 before climbing past 27,500 thousand by 2017, with steady post-2010 growth across NSW, VIC, and QLD and a sharp upward shift in WA around 2014."
+tourism |>
+  mutate(
+    State = recode(
+      State,
+      "Australian Capital Territory" = "ACT",
+      "New South Wales" = "NSW",
+      "Northern Territory" = "NT",
+      "Queensland" = "QLD",
+      "South Australia" = "SA",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC",
+      "Western Australia" = "WA"
+    )
+  ) |>
+  aggregate_key(State, Trips = sum(Trips)) |>
+  mutate(
+    panel = if_else(is_aggregated(State), "Australia", as.character(State)),
+    panel = factor(panel, levels = c("Australia", "NSW", "VIC", "QLD", "WA", "SA", "TAS", "ACT", "NT"))
+  ) |>
+  ggplot(aes(x = Quarter, y = Trips)) +
+  geom_line(colour = "#1b4f72", linewidth = 0.5) +
+  facet_wrap(vars(panel), ncol = 3, scales = "free_y") +
+  labs(
+    title = "Australian domestic overnight trips: national and state aggregates",
+    x = "Quarter",
+    y = "Overnight trips (thousands)"
+  ) +
+  theme_minimal()
+```
+
+###
+
+National overnight travel stayed relatively flat near `20,000`–`23,000` thousand trips per quarter from 1998 through 2010 before accelerating sharply to `27,594` thousand by `2017 Q4`, driven by strong upward trends in `NSW`, `VIC`, `QLD`, and `ACT` plus a structural surge in `WA` starting in 2014.
+
+### Exercise 10
+
+Create a 2-by-2 seasonal plot comparing quarterly seasonal profiles across years for northern states (`"QLD"` and `"NT"` in the top or left panels) versus southern states (`"VIC"` and `"TAS"`) on free vertical scales. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-10
+#| echo: false
+learnr2::question(
+  "Create a 2-by-2 seasonal plot comparing quarterly seasonal profiles across years for northern states (\"QLD\" and \"NT\") versus southern states (\"VIC\" and \"TAS\") on free vertical scales. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-10-answer
+#| echo: true
+#| fig-alt: "Four-panel seasonal line chart showing quarterly overnight trips from Q1 to Q4 across years 1998 to 2017 for QLD, VIC, NT, and TAS on free vertical scales. In northern jurisdictions (QLD and NT), nearly every annual curve peaks in Q3 winter, whereas in southern states (VIC and TAS), curves peak sharply in Q1 summer and dip to their annual minimum in Q3."
+tourism |>
+  mutate(
+    State = recode(
+      State,
+      "Northern Territory" = "NT",
+      "Queensland" = "QLD",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC"
+    )
+  ) |>
+  filter(State %in% c("QLD", "VIC", "NT", "TAS")) |>
+  aggregate_key(State, Trips = sum(Trips)) |>
+  filter(!is_aggregated(State)) |>
+  mutate(State = factor(as.character(State), levels = c("QLD", "VIC", "NT", "TAS"))) |>
+  gg_season(Trips) +
+  facet_wrap(vars(State), nrow = 2, scales = "free_y") +
+  labs(
+    title = "Opposing winter and summer peaks across northern and southern Australia",
+    x = "Quarter of year",
+    y = "Overnight trips (thousands)"
+  )
+```
+
+###
+
+Placing `QLD` and `NT` alongside `VIC` and `TAS` makes clear why pure top-down disaggregation struggles at lower tiers: northern winter peaks (`Q3`) and southern summer peaks (`Q1`) partially cancel out inside the national aggregate, so disaggregating the national curve with fixed proportions imposes the wrong seasonal shape on individual states.
+
+### Exercise 11
+
+Build a polished publication-quality faceted time series plot of quarterly overnight `Trips` grouped by `State` and `Purpose` for Australia's six largest states (`"NSW"`, `"VIC"`, `"QLD"`, `"WA"`, `"SA"`, `"TAS"`) from `1998 Q1` to `2017 Q4`, coloring lines by `Purpose` on free vertical scales with clear title, subtitle, axis labels, legend at the bottom, and data source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-11
+#| echo: false
+learnr2::question(
+  "Build a polished publication-quality faceted time series plot of quarterly overnight Trips grouped by State and Purpose for Australia's six largest states (\"NSW\", \"VIC\", \"QLD\", \"WA\", \"SA\", \"TAS\") from 1998 Q1 to 2017 Q4, coloring lines by Purpose on free vertical scales with clear title, subtitle, axis labels, legend at the bottom, and data source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-11-answer
+#| echo: true
+#| fig-alt: "Six-panel faceted line chart of quarterly Australian overnight trips from 1998 Q1 to 2017 Q4 for NSW, VIC, QLD, WA, SA, and TAS colored by four travel purposes (Holiday, Visiting, Business, and Other) on free vertical scales. Holiday and Visiting trips lead every state and climb steadily after 2010, while WA exhibits a pronounced surge in Business and Holiday travel after 2013."
+tourism |>
+  mutate(
+    State = recode(
+      State,
+      "New South Wales" = "NSW",
+      "Queensland" = "QLD",
+      "South Australia" = "SA",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC",
+      "Western Australia" = "WA"
+    )
+  ) |>
+  filter(State %in% c("NSW", "VIC", "QLD", "WA", "SA", "TAS")) |>
+  as_tibble() |>
+  summarise(Trips = sum(Trips), .by = c(Quarter, State, Purpose)) |>
+  mutate(
+    State = factor(State, levels = c("NSW", "VIC", "QLD", "WA", "SA", "TAS")),
+    Date = as.Date(Quarter)
+  ) |>
+  ggplot(aes(x = Date, y = Trips, colour = Purpose)) +
+  geom_line(linewidth = 0.55, alpha = 0.9) +
+  facet_wrap(vars(State), ncol = 3, scales = "free_y") +
+  scale_colour_brewer(palette = "Dark2") +
+  scale_y_continuous(labels = label_comma()) +
+  labs(
+    title = "Holiday and Visiting Travel Drive Post-2010 Domestic Tourism Growth",
+    subtitle = "Quarterly overnight trips (thousands) by travel purpose across the six largest Australian states, 1998 Q1-2017 Q4",
+    x = NULL,
+    y = "Overnight trips (thousands)",
+    colour = "Travel purpose",
+    caption = "Source: Tourism Research Australia (fpp3::tourism dataset)."
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    legend.position = "bottom",
+    panel.grid.minor = element_blank(),
+    strip.text = element_text(face = "bold")
+  )
+```
+
+###
+
+Across every major state, `Holiday` and `Visiting` series carry the strongest seasonal amplitude and lead the post-2010 expansion, whereas `Business` travel exhibits a distinct mining-boom jump in `WA` around 2013–2016 and `Other` travel stays small and relatively flat.
+
+### Exercise 12
+
+Commit and push all your work so far with an informative commit message:
+
+```default
+Explore hierarchical, grouped, and mixed tourism and PBS series
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: hierarchical-grouped-and-mixed-structures-12
+#| echo: false
+learnr2::question(
+  "Commit and push all your work so far with an informative commit message: Explore hierarchical, grouped, and mixed tourism and PBS series In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+a4c91e2 Explore hierarchical, grouped, and mixed tourism and PBS series
+7f20b18 Initial commit with analysis.qmd and .gitignore
+```
+
+###
+
+Saving clean checkpoints after exploring the aggregation structure keeps your version history reproducible before you begin fitting and reconciling multi-series forecast models.
+
+## Single-Level Methods and Optimal Reconciliation
+
+Every linear method that maps $h$-step base forecasts $\hat{\mathbf{y}}_h$ into coherent forecasts $\tilde{\mathbf{y}}_h$ takes the unified matrix form $\tilde{\mathbf{y}}_h = \mathbf{S}\mathbf{G}\hat{\mathbf{y}}_h$, where $\mathbf{G}$ projects all $n$ base forecasts onto the $m$ bottom series and $\mathbf{S}$ sums them back up. Whereas traditional single-level rules discard base forecasts from all tiers except one, Minimum Trace (*MinT*) reconciliation chooses $\mathbf{G} = (\mathbf{S}'\mathbf{W}_h^{-1}\mathbf{S})^{-1}\mathbf{S}'\mathbf{W}_h^{-1}$ to minimize the trace of the coherent error covariance matrix $\mathbf{V}_h = \mathbf{S}\mathbf{G}\mathbf{W}_h\mathbf{G}'\mathbf{S}'$ subject to the unbiasedness constraint $\mathbf{S}\mathbf{G}\mathbf{S} = \mathbf{S}$.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that demonstrates the closed-form reconciliation formula $\tilde{\mathbf{y}}_h = \mathbf{S}\mathbf{G}\hat{\mathbf{y}}_h$ on a three-node hierarchy (`Total` = `NSW` + `VIC`) with incoherent base forecasts $\hat{\mathbf{y}}_h = (9900, 5200, 4400)'$ (where the state forecasts sum to `9,600`, leaving a `+300` gap). Compute coherent forecasts under bottom-up (`G_bu`), ordinary least squares (`W` equal to the $3 \times 3$ identity matrix), and structural scaling (diagonal `W` with diagonal entries `2`, `1`, and `1` counting how many bottom series sum into each node), and verify $\mathbf{S}\mathbf{G}\mathbf{S} = \mathbf{S}$ for each mapping matrix. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that demonstrates the closed-form reconciliation formula y_tilde_h = S G y_hat_h on a three-node hierarchy (Total = NSW + VIC) with incoherent base forecasts y_hat_h = (9900, 5200, 4400)' (where the state forecasts sum to 9,600, leaving a +300 gap). Compute coherent forecasts under bottom-up (G_bu), ordinary least squares (W equal to the 3 x 3 identity matrix), and structural scaling (diagonal W with diagonal entries 2, 1, and 1 counting how many bottom series sum into each node), and verify S G S = S for each mapping matrix. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-1-answer
+#| echo: true
+S_3 <- rbind(Total = c(1, 1), NSW = c(1, 0), VIC = c(0, 1))
+yhat <- c(9900, 5200, 4400)
+
+G_bu <- rbind(c(0, 1, 0), c(0, 0, 1))
+G_ols <- solve(t(S_3) %*% S_3) %*% t(S_3)
+W_struct <- diag(as.numeric(S_3 %*% c(1, 1)))
+G_struct <- solve(t(S_3) %*% solve(W_struct) %*% S_3) %*% t(S_3) %*% solve(W_struct)
+
+tibble(
+  node = rownames(S_3),
+  base = yhat,
+  bu = as.numeric(S_3 %*% G_bu %*% yhat),
+  ols = as.numeric(S_3 %*% G_ols %*% yhat),
+  wls_struct = as.numeric(S_3 %*% G_struct %*% yhat),
+  unbiased_ols = all.equal(as.numeric(S_3 %*% G_ols %*% S_3), as.numeric(S_3)) == TRUE,
+  unbiased_struct = all.equal(as.numeric(S_3 %*% G_struct %*% S_3), as.numeric(S_3)) == TRUE
+)
+```
+
+###
+
+Bottom-up ignores the `9,900` top-level forecast completely (`Total = 9,600`), OLS treats all three errors as equally variable and splits the `300` discrepancy into `100` per series (`9,800 = 5,300 + 4,500`), and structural WLS assigns twice as much error variance to `Total` as to each state, adjusting `Total` down by `150` to `9,750` and each state up by `75` (`5,275 + 4,475 = 9,750`). Both projection matrices satisfy $\mathbf{S}\mathbf{G}\mathbf{S} = \mathbf{S}$, preserving unbiasedness whenever base forecasts are unbiased.
+
+### Exercise 2
+
+Now apply the tidy reconciliation workflow to the 9-series `State` hierarchy of `tourism` (`8` states plus national total) trained on `1998 Q1`–`2015 Q4`. Replace the code in that chunk so that it fits an exponential smoothing model with additive error, additive trend, and additive seasonality to every series, reconciles using bottom-up (`bu`) and all three top-down variants (`td_avg` via average historical proportions, `td_prop` via proportions of historical averages, and `td_fc` via forecast proportions), forecasts `2 years` ahead (`2016 Q1`–`2017 Q4`), and compares the `2016 Q1` national forecast, summed state forecasts, and coherence `gap` across all five models. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-2
+#| echo: false
+learnr2::question(
+  "Now apply the tidy reconciliation workflow to the 9-series State hierarchy of tourism (8 states plus national total) trained on 1998 Q1-2015 Q4. Replace the code in that chunk so that it fits an exponential smoothing model with additive error, additive trend, and additive seasonality to every series, reconciles using bottom-up (bu) and all three top-down variants (td_avg via average historical proportions, td_prop via proportions of historical averages, and td_fc via forecast proportions), forecasts 2 years ahead (2016 Q1-2017 Q4), and compares the 2016 Q1 national forecast, summed state forecasts, and coherence gap across all five models. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-2-answer
+#| echo: true
+tourism_states <- tourism |>
+  mutate(
+    State = recode(
+      State,
+      "Australian Capital Territory" = "ACT",
+      "New South Wales" = "NSW",
+      "Northern Territory" = "NT",
+      "Queensland" = "QLD",
+      "South Australia" = "SA",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC",
+      "Western Australia" = "WA"
+    )
+  ) |>
+  aggregate_key(State, Trips = sum(Trips))
+
+tourism_states |>
+  filter(year(Quarter) <= 2015) |>
+  model(base = ETS(Trips ~ error("A") + trend("A") + season("A"))) |>
+  reconcile(
+    bu = bottom_up(base),
+    td_avg = top_down(base, method = "average_proportions"),
+    td_prop = top_down(base, method = "proportion_averages"),
+    td_fc = top_down(base, method = "forecast_proportions")
+  ) |>
+  forecast(h = "2 years") |>
+  filter(Quarter == yearquarter("2016 Q1")) |>
+  as_tibble() |>
+  summarise(
+    national_fc = .mean[is_aggregated(State)],
+    sum_states_fc = sum(.mean[!is_aggregated(State)]),
+    gap = national_fc - sum_states_fc,
+    .by = .model
+  )
+```
+
+###
+
+Independent `base` models predict `26,343` thousand national trips in `2016 Q1` while their `8` state forecasts sum to only `26,083`, creating an incoherence gap of `+259` thousand trips. Bottom-up lowers the national forecast to `26,083` to match the state sum, whereas all three top-down methods retain the `26,343` national forecast and rescale the states so the gap drops to zero.
+
+### Exercise 3
+
+Evaluate how those single-level choices perform on the `2016 Q1`–`2017 Q4` holdout set. Replace the code in that chunk so that it computes test-set `RMSE` and `MASE` for `base`, `bu`, `td_avg`, `td_prop`, and `td_fc` separately at the `National` tier and averaged across the `8` `States`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-3
+#| echo: false
+learnr2::question(
+  "Evaluate how those single-level choices perform on the 2016 Q1-2017 Q4 holdout set. Replace the code in that chunk so that it computes test-set RMSE and MASE for base, bu, td_avg, td_prop, and td_fc separately at the National tier and averaged across the 8 States. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-3-answer
+#| echo: true
+tourism_states <- tourism |>
+  mutate(
+    State = recode(
+      State,
+      "Australian Capital Territory" = "ACT",
+      "New South Wales" = "NSW",
+      "Northern Territory" = "NT",
+      "Queensland" = "QLD",
+      "South Australia" = "SA",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC",
+      "Western Australia" = "WA"
+    )
+  ) |>
+  aggregate_key(State, Trips = sum(Trips))
+
+tourism_states |>
+  filter(year(Quarter) <= 2015) |>
+  model(base = ETS(Trips ~ error("A") + trend("A") + season("A"))) |>
+  reconcile(
+    bu = bottom_up(base),
+    td_avg = top_down(base, method = "average_proportions"),
+    td_prop = top_down(base, method = "proportion_averages"),
+    td_fc = top_down(base, method = "forecast_proportions")
+  ) |>
+  forecast(h = "2 years") |>
+  accuracy(data = tourism_states, measures = list(rmse = RMSE, mase = MASE)) |>
+  mutate(level = if_else(is_aggregated(State), "National", "States")) |>
+  summarise(rmse = mean(rmse), mase = mean(mase), .by = c(level, .model)) |>
+  arrange(level, rmse)
+```
+
+###
+
+Static historical top-down proportions (`td_avg` and `td_prop`) severely degrade state-level accuracy (`RMSE` of `309` and `306`, `MASE` of `1.57` and `1.56`) because fixed weights erase state-specific seasonality, whereas dynamic forecast proportions (`td_fc`) cut state `RMSE` to `220` (`MASE = 1.10`) while keeping the strong `571` `RMSE` at the national tier. Even so, no top-down rule satisfies $\mathbf{S}\mathbf{G}\mathbf{S} = \mathbf{S}$, so every top-down estimator introduces theoretical bias.
+
+### Exercise 4
+
+In a strictly nested two-level hierarchy, the *middle-out* strategy forecasts the intermediate tier directly, sums upward to the root, and disaggregates downward to the bottom tier. Replace the code in that chunk so that it builds a 7-series `State` over `Region` hierarchy for `"NSW"` (`"Sydney"`, `"North Coast NSW"`) and `"VIC"` (`"Melbourne"`, `"Great Ocean Road"`), fits additive Holt-Winters models on `1998 Q1`–`2015 Q4`, reconciles with bottom-up (`bu`), middle-out (`mo`), top-down (`td`), and shrinkage MinT (`mint`), and compares `2016 Q1`–`2017 Q4` `RMSE` and `MASE` across the three tiers. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-4
+#| echo: false
+learnr2::question(
+  "In a strictly nested two-level hierarchy, the middle-out strategy forecasts the intermediate tier directly, sums upward to the root, and disaggregates downward to the bottom tier. Replace the code in that chunk so that it builds a 7-series State over Region hierarchy for \"NSW\" (\"Sydney\", \"North Coast NSW\") and \"VIC\" (\"Melbourne\", \"Great Ocean Road\"), fits additive Holt-Winters models on 1998 Q1-2015 Q4, reconciles with bottom-up (bu), middle-out (mo), top-down (td), and shrinkage MinT (mint), and compares 2016 Q1-2017 Q4 RMSE and MASE across the three tiers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-4-answer
+#| echo: true
+tourism_mo <- tourism |>
+  mutate(State = recode(State, "New South Wales" = "NSW", "Victoria" = "VIC")) |>
+  filter(
+    State %in% c("NSW", "VIC"),
+    Region %in% c("Sydney", "North Coast NSW", "Melbourne", "Great Ocean Road")
+  ) |>
+  aggregate_key(State / Region, Trips = sum(Trips))
+
+tourism_mo |>
+  filter(year(Quarter) <= 2015) |>
+  model(base = ETS(Trips ~ error("A") + trend("A") + season("A"))) |>
+  reconcile(
+    bu = bottom_up(base),
+    mo = middle_out(base),
+    td = top_down(base),
+    mint = min_trace(base, method = "mint_shrink")
+  ) |>
+  forecast(h = "2 years") |>
+  accuracy(data = tourism_mo, measures = list(rmse = RMSE, mase = MASE)) |>
+  mutate(
+    level = case_when(
+      is_aggregated(State) ~ "1_Total",
+      is_aggregated(Region) ~ "2_State_Middle",
+      TRUE ~ "3_Region_Bottom"
+    )
+  ) |>
+  summarise(rmse = mean(rmse), mase = mean(mase), .by = c(level, .model)) |>
+  arrange(level, rmse)
+```
+
+###
+
+Middle-out (`mo`) matches the `base` state forecasts (`RMSE = 222`, `MASE = 1.19`) by construction while outperforming bottom-up (`bu`) at all three tiers (`412` vs `434` at `Total`, `222` vs `231` at `State_Middle`, and `124` vs `128` at `Region_Bottom`), and unlike middle-out or top-down, `mint` extends seamlessly to crossed and mixed structures where no unique middle tier exists.
+
+### Exercise 5
+
+Compare all four covariance approximations for $\mathbf{W}_h$ in Minimum Trace reconciliation on the 9-series `State` hierarchy of `tourism` (`1998 Q1`–`2015 Q4` training window, `2016 Q1`–`2017 Q4` test set): identity scaling (`ols`), structural scaling (`wls_struct`), residual variance scaling (`wls_var`), and shrinkage covariance (`mint_shrink`), alongside `base` and `bu`. Replace the code in that chunk so that it reports mean `RMSE` and `MASE` at the `National` and `States` tiers. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-5
+#| echo: false
+learnr2::question(
+  "Compare all four covariance approximations for W_h in Minimum Trace reconciliation on the 9-series State hierarchy of tourism (1998 Q1-2015 Q4 training window, 2016 Q1-2017 Q4 test set): identity scaling (ols), structural scaling (wls_struct), residual variance scaling (wls_var), and shrinkage covariance (mint_shrink), alongside base and bu. Replace the code in that chunk so that it reports mean RMSE and MASE at the National and States tiers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-5-answer
+#| echo: true
+tourism_states <- tourism |>
+  mutate(
+    State = recode(
+      State,
+      "Australian Capital Territory" = "ACT",
+      "New South Wales" = "NSW",
+      "Northern Territory" = "NT",
+      "Queensland" = "QLD",
+      "South Australia" = "SA",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC",
+      "Western Australia" = "WA"
+    )
+  ) |>
+  aggregate_key(State, Trips = sum(Trips))
+
+tourism_states |>
+  filter(year(Quarter) <= 2015) |>
+  model(base = ETS(Trips ~ error("A") + trend("A") + season("A"))) |>
+  reconcile(
+    bu = bottom_up(base),
+    ols = min_trace(base, method = "ols"),
+    wls_struct = min_trace(base, method = "wls_struct"),
+    wls_var = min_trace(base, method = "wls_var"),
+    mint = min_trace(base, method = "mint_shrink")
+  ) |>
+  forecast(h = "2 years") |>
+  accuracy(data = tourism_states, measures = list(rmse = RMSE, mase = MASE)) |>
+  mutate(level = if_else(is_aggregated(State), "National", "States")) |>
+  summarise(rmse = mean(rmse), mase = mean(mase), .by = c(level, .model)) |>
+  arrange(level, rmse)
+```
+
+###
+
+Every MinT variant beats bottom-up (`bu`) on both tiers: at the state level, `wls_var` (`RMSE = 238`, `MASE = 1.14`) and `mint` (`RMSE = 240`, `MASE = 1.15`) improve over both `base` and `bu` (`RMSE = 248`, `MASE = 1.17`), while at the national level `ols` (`RMSE = 594`), `wls_struct` (`713`), `wls_var` (`791`), and `mint` (`794`) all substantially cut the `922` `RMSE` of `bu`. Notice also why scale-free `MASE` is essential alongside `RMSE`: raw `RMSE` is roughly three times larger at the national tier than at the state tier simply due to summation scale.
+
+### Exercise 6
+
+Test what happens when base forecasts are *already* coherent by fitting a seasonal naive benchmark to the 9-series `State` hierarchy on `1998 Q1`–`2015 Q4` and reconciling with `bu`, `ols`, and `wls_struct`. Replace the code in that chunk so that it extracts the `2016 Q1` and `2017 Q4` national point forecasts (`.mean`) and 90% prediction interval widths (`width_90`) across all four models. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-6
+#| echo: false
+learnr2::question(
+  "Test what happens when base forecasts are already coherent by fitting a seasonal naive benchmark to the 9-series State hierarchy on 1998 Q1-2015 Q4 and reconciling with bu, ols, and wls_struct. Replace the code in that chunk so that it extracts the 2016 Q1 and 2017 Q4 national point forecasts (.mean) and 90% prediction interval widths (width_90) across all four models. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-6-answer
+#| echo: true
+tourism |>
+  mutate(
+    State = recode(
+      State,
+      "Australian Capital Territory" = "ACT",
+      "New South Wales" = "NSW",
+      "Northern Territory" = "NT",
+      "Queensland" = "QLD",
+      "South Australia" = "SA",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC",
+      "Western Australia" = "WA"
+    )
+  ) |>
+  aggregate_key(State, Trips = sum(Trips)) |>
+  filter(year(Quarter) <= 2015) |>
+  model(snaive = SNAIVE(Trips)) |>
+  reconcile(
+    bu = bottom_up(snaive),
+    ols = min_trace(snaive, method = "ols"),
+    wls_struct = min_trace(snaive, method = "wls_struct")
+  ) |>
+  forecast(h = "2 years") |>
+  filter(is_aggregated(State), Quarter %in% yearquarter(c("2016 Q1", "2017 Q4"))) |>
+  hilo(level = 90) |>
+  unpack_hilo(`90%`) |>
+  as_tibble() |>
+  mutate(width_90 = `90%_upper` - `90%_lower`) |>
+  select(.model, Quarter, .mean, `90%_lower`, `90%_upper`, width_90)
+```
+
+###
+
+Seasonal naive point forecasts copy actual observations from four quarters earlier, which already satisfy $\hat{\mathbf{y}}_h = \mathbf{S}\hat{\mathbf{b}}_h$, so $\mathbf{S}\mathbf{G}\mathbf{S} = \mathbf{S}$ leaves every point forecast unchanged at `25,024` (`2016 Q1`) and `25,140` (`2017 Q4`). Reconciliation still tightens the 90% prediction intervals via $\mathbf{S}\mathbf{G}\hat{\boldsymbol{\Sigma}}_h\mathbf{G}'\mathbf{S}'$, narrowing `2016 Q1` national interval width from `3,914` (`snaive`) to `3,490` (`ols`) and `2,306` (`wls_struct`).
+
+### Exercise 7
+
+Evaluate distributional forecast reconciliation on a 9-series crossed `State` by `Purpose` subset (`"NSW"` and `"VIC"` crossed with `"Holiday"` and `"Visiting"`), trained on `1998 Q1`–`2015 Q4` with additive Holt-Winters models. Replace the code in that chunk so that it reconciles via `bu`, `ols`, and `mint` (`mint_shrink`) and summarizes test-set `RMSE`, `MASE`, and Continuous Ranked Probability Score skill percentage (`ss_pct`, comparing `CRPS` against seasonal naive) across `Total`, `By_State`, `By_Purpose`, and `Bottom_Cells`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-7
+#| echo: false
+learnr2::question(
+  "Evaluate distributional forecast reconciliation on a 9-series crossed State by Purpose subset (\"NSW\" and \"VIC\" crossed with \"Holiday\" and \"Visiting\"), trained on 1998 Q1-2015 Q4 with additive Holt-Winters models. Replace the code in that chunk so that it reconciles via bu, ols, and mint (mint_shrink) and summarizes test-set RMSE, MASE, and Continuous Ranked Probability Score skill percentage (ss_pct, comparing CRPS against seasonal naive) across Total, By_State, By_Purpose, and Bottom_Cells. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-7-answer
+#| echo: true
+tourism_gp9 <- tourism |>
+  mutate(State = recode(State, "New South Wales" = "NSW", "Victoria" = "VIC")) |>
+  filter(State %in% c("NSW", "VIC"), Purpose %in% c("Holiday", "Visiting")) |>
+  aggregate_key(State * Purpose, Trips = sum(Trips))
+
+tourism_gp9 |>
+  filter(year(Quarter) <= 2015) |>
+  model(base = ETS(Trips ~ error("A") + trend("A") + season("A"))) |>
+  reconcile(
+    bu = bottom_up(base),
+    ols = min_trace(base, method = "ols"),
+    mint = min_trace(base, method = "mint_shrink")
+  ) |>
+  forecast(h = "2 years") |>
+  accuracy(
+    data = tourism_gp9,
+    measures = list(rmse = RMSE, mase = MASE, ss = skill_score(CRPS))
+  ) |>
+  mutate(
+    level = case_when(
+      is_aggregated(State) & is_aggregated(Purpose) ~ "1_Total",
+      is_aggregated(Purpose) ~ "2_By_State",
+      is_aggregated(State) ~ "3_By_Purpose",
+      TRUE ~ "4_Bottom_Cells"
+    )
+  ) |>
+  summarise(rmse = mean(rmse), mase = mean(mase), ss_pct = mean(ss) * 100, .by = c(level, .model)) |>
+  arrange(level, rmse)
+```
+
+###
+
+In this crossed structure, both `ols` and `mint` beat both `base` and `bu` across the bottom cells (`RMSE` of `253` and `263` vs `268`, with CRPS skill rising from `+4.10%` to `+8.64%` and `+6.74%`) and at the state margin (`RMSE` of `450` and `475` vs `482` for `base` and `484` for `bu`, with `mint` achieving the highest state CRPS skill of `+9.10%`).
+
+### Exercise 8
+
+When Gaussian forecast errors are questionable, coherent prediction intervals can be constructed non-parametrically by simulating future residual sample paths and multiplying each simulated draw by $\mathbf{S}\mathbf{G}$. Replace the code in that chunk so that, with random seed `1`, it fits additive Holt-Winters models on a 3-series `"NSW"` and `"VIC"` state hierarchy (`1998 Q1`–`2015 Q4`), reconciles with `bu` and `mint`, generates both analytic normal forecasts and `200`-path bootstrapped forecasts over `2 years`, and compares aggregate `RMSE`, `CRPS`, and CRPS skill score (`ss`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-8
+#| echo: false
+learnr2::question(
+  "When Gaussian forecast errors are questionable, coherent prediction intervals can be constructed non-parametrically by simulating future residual sample paths and multiplying each simulated draw by S G. Replace the code in that chunk so that, with random seed 1, it fits additive Holt-Winters models on a 3-series \"NSW\" and \"VIC\" state hierarchy (1998 Q1-2015 Q4), reconciles with bu and mint, generates both analytic normal forecasts and 200-path bootstrapped forecasts over 2 years, and compares aggregate RMSE, CRPS, and CRPS skill score (ss). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-8-answer
+#| echo: true
+set.seed(1)
+tourism_2st <- tourism |>
+  mutate(State = recode(State, "New South Wales" = "NSW", "Victoria" = "VIC")) |>
+  filter(State %in% c("NSW", "VIC")) |>
+  aggregate_key(State, Trips = sum(Trips))
+
+fit_2st <- tourism_2st |>
+  filter(year(Quarter) <= 2015) |>
+  model(base = ETS(Trips ~ error("A") + trend("A") + season("A"))) |>
+  reconcile(
+    bu = bottom_up(base),
+    mint = min_trace(base, method = "mint_shrink")
+  )
+
+bind_rows(
+  fit_2st |>
+    forecast(h = "2 years") |>
+    filter(is_aggregated(State)) |>
+    accuracy(data = tourism_2st, measures = list(rmse = RMSE, crps = CRPS, ss = skill_score(CRPS))) |>
+    mutate(dist_type = "Normal"),
+  fit_2st |>
+    forecast(h = "2 years", bootstrap = TRUE, times = 200) |>
+    filter(is_aggregated(State)) |>
+    accuracy(data = tourism_2st, measures = list(rmse = RMSE, crps = CRPS, ss = skill_score(CRPS))) |>
+    mutate(dist_type = "Bootstrap")
+) |>
+  select(dist_type, .model, rmse, crps, ss)
+```
+
+###
+
+Reconciling `200` bootstrapped sample paths (`Bootstrap`) produces coherent empirical predictive distributions whose aggregate `RMSE` (`943` for `mint` vs `971` for `bu`) and positive CRPS skill scores (`0.366` to `0.505`) closely track the normal approximations (`920` vs `966` `RMSE`, CRPS skill `0.444` vs `0.384`), giving forecasters a distribution-free option whenever residuals are skewed or heavy-tailed.
+
+### Exercise 9
+
+Plot the national Australian `tourism` actuals from `2012 Q1` to `2017 Q4` alongside the `2016 Q1`–`2017 Q4` point forecasts (`level = NULL`) from `base`, `bu`, `ols`, and `mint` (`mint_shrink`) fitted with additive Holt-Winters models on the 9-series `State` hierarchy. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-9
+#| echo: false
+learnr2::question(
+  "Plot the national Australian tourism actuals from 2012 Q1 to 2017 Q4 alongside the 2016 Q1-2017 Q4 point forecasts (level = NULL) from base, bu, ols, and mint (mint_shrink) fitted with additive Holt-Winters models on the 9-series State hierarchy. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-9-answer
+#| echo: true
+#| fig-alt: "Time series line chart of quarterly Australian national overnight trips from 2012 Q1 to 2017 Q4 in black with four colored forecast trajectories (base, bu, mint, and ols) over 2016 Q1 to 2017 Q4. Actual national trips surge above all four point forecasts in 2017, with ols and base tracking highest and closest to the observed 27,594 thousand peak while bottom-up (bu) sits lowest throughout the two-year horizon."
+tourism_states <- tourism |>
+  mutate(
+    State = recode(
+      State,
+      "Australian Capital Territory" = "ACT",
+      "New South Wales" = "NSW",
+      "Northern Territory" = "NT",
+      "Queensland" = "QLD",
+      "South Australia" = "SA",
+      "Tasmania" = "TAS",
+      "Victoria" = "VIC",
+      "Western Australia" = "WA"
+    )
+  ) |>
+  aggregate_key(State, Trips = sum(Trips))
+
+tourism_states |>
+  filter(year(Quarter) <= 2015) |>
+  model(base = ETS(Trips ~ error("A") + trend("A") + season("A"))) |>
+  reconcile(
+    bu = bottom_up(base),
+    ols = min_trace(base, method = "ols"),
+    mint = min_trace(base, method = "mint_shrink")
+  ) |>
+  forecast(h = "2 years") |>
+  filter(is_aggregated(State)) |>
+  autoplot(tourism_states |> filter(year(Quarter) >= 2012), level = NULL) +
+  labs(
+    title = "National Australian tourism: actuals vs base and reconciled point forecasts",
+    x = "Quarter",
+    y = "Overnight trips (thousands)",
+    colour = "Method"
+  ) +
+  theme_minimal()
+```
+
+###
+
+Over `2016 Q1`–`2017 Q4`, national travel accelerated faster than historical 1998–2015 trends predicted, leaving `bu` furthest below the actual path while `ols` and `mint` pull the coherent trajectory upward toward the stronger national `base` model.
+
+### Exercise 10
+
+Visualize how Minimum Trace reconciliation tightens prediction intervals by plotting `2012 Q1`–`2017 Q4` actuals and `90%` forecast intervals (`alpha = 0.6`) comparing incoherent `base` against `mint` (`mint_shrink`) across all three series (`Total`, `NSW`, and `VIC`) of the compact two-state hierarchy. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-10
+#| echo: false
+learnr2::question(
+  "Visualize how Minimum Trace reconciliation tightens prediction intervals by plotting 2012 Q1-2017 Q4 actuals and 90% forecast intervals (alpha = 0.6) comparing incoherent base against mint (mint_shrink) across all three series (Total, NSW, and VIC) of the compact two-state hierarchy. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-10-answer
+#| echo: true
+#| fig-alt: "Three-panel faceted forecast plot with 90% prediction interval ribbons from 2016 Q1 to 2017 Q4 alongside 2012-2017 actuals for NSW, VIC, and their combined Total, comparing incoherent base forecasts against MinT reconciled forecasts. Across all three panels, MinT produces noticeably narrower 90% prediction bands while enclosing nearly all holdout observations except the late-2017 surge."
+tourism_2st <- tourism |>
+  mutate(State = recode(State, "New South Wales" = "NSW", "Victoria" = "VIC")) |>
+  filter(State %in% c("NSW", "VIC")) |>
+  aggregate_key(State, Trips = sum(Trips))
+
+tourism_2st |>
+  filter(year(Quarter) <= 2015) |>
+  model(base = ETS(Trips ~ error("A") + trend("A") + season("A"))) |>
+  reconcile(mint = min_trace(base, method = "mint_shrink")) |>
+  forecast(h = "2 years") |>
+  autoplot(
+    tourism_2st |> filter(year(Quarter) >= 2012),
+    level = 90,
+    alpha = 0.6
+  ) +
+  facet_wrap(vars(State), scales = "free_y", ncol = 3) +
+  labs(
+    title = "90% prediction intervals: incoherent base vs MinT reconciled forecasts",
+    x = "Quarter",
+    y = "Overnight trips (thousands)"
+  ) +
+  theme_minimal()
+```
+
+###
+
+Because MinT minimizes total error variance across the coherent subspace and eliminates incoherence variance, its 90% bands are visibly tighter than the raw `base` bands while still tracking the seasonal peaks of both `NSW` and `VIC`.
+
+### Exercise 11
+
+Create a polished publication-quality 9-panel evaluation figure for the crossed `State` (`"NSW"`, `"VIC"`, plus aggregated `"Both States"`) by `Purpose` (`"Holiday"`, `"Visiting"`, plus aggregated `"Both Purposes"`) tourism structure, showing `2011 Q1`–`2017 Q4` actuals in dark gray alongside `2016 Q1`–`2017 Q4` point forecasts from `base`, `bu`, and `ols` reconciliation with a dashed vertical line at the `2016 Q1` forecast origin, free vertical scales, clear labels, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-11
+#| echo: false
+learnr2::question(
+  "Create a polished publication-quality 9-panel evaluation figure for the crossed State (\"NSW\", \"VIC\", plus aggregated \"Both States\") by Purpose (\"Holiday\", \"Visiting\", plus aggregated \"Both Purposes\") tourism structure, showing 2011 Q1-2017 Q4 actuals in dark gray alongside 2016 Q1-2017 Q4 point forecasts from base, bu, and ols reconciliation with a dashed vertical line at the 2016 Q1 forecast origin, free vertical scales, clear labels, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-11-answer
+#| echo: true
+#| fig-alt: "Nine-panel faceted grid of quarterly overnight trips from 2011 Q1 to 2017 Q4 across three geographic rows (Both States, NSW, and VIC) and three purpose columns (Both Purposes, Holiday, and Visiting) on free vertical scales, with observed series in dark gray, a vertical dashed cutoff at 2016 Q1, and colored forecast lines for base, bottom-up, and OLS reconciliation. Reconciled OLS forecasts sit closer to observed post-2016 growth in NSW, VIC, and bottom-level cells than bottom-up while preserving exact row and column additivity."
+tourism_gp9 <- tourism |>
+  mutate(State = recode(State, "New South Wales" = "NSW", "Victoria" = "VIC")) |>
+  filter(State %in% c("NSW", "VIC"), Purpose %in% c("Holiday", "Visiting")) |>
+  aggregate_key(State * Purpose, Trips = sum(Trips))
+
+label_gp9 <- function(df) {
+  df |>
+    mutate(
+      state_lbl = if_else(is_aggregated(State), "Both States", as.character(State)),
+      purp_lbl = if_else(is_aggregated(Purpose), "Both Purposes", as.character(Purpose)),
+      panel = paste(state_lbl, purp_lbl, sep = " | "),
+      Date = as.Date(Quarter)
+    )
+}
+
+actual_gp9 <- tourism_gp9 |>
+  filter(year(Quarter) >= 2011) |>
+  as_tibble() |>
+  label_gp9()
+
+fc_gp9 <- tourism_gp9 |>
+  filter(year(Quarter) <= 2015) |>
+  model(Base = ETS(Trips ~ error("A") + trend("A") + season("A"))) |>
+  reconcile(
+    `Bottom-up` = bottom_up(Base),
+    `OLS reconciled` = min_trace(Base, method = "ols")
+  ) |>
+  forecast(h = "2 years") |>
+  as_tibble() |>
+  label_gp9()
+
+ggplot() +
+  geom_vline(xintercept = as.Date(yearquarter("2016 Q1")), linetype = "dashed", colour = "grey55") +
+  geom_line(data = actual_gp9, aes(x = Date, y = Trips), colour = "grey25", linewidth = 0.55) +
+  geom_line(data = fc_gp9, aes(x = Date, y = .mean, colour = .model), linewidth = 0.7) +
+  facet_wrap(vars(panel), ncol = 3, scales = "free_y") +
+  scale_colour_brewer(palette = "Set1") +
+  scale_y_continuous(labels = label_comma()) +
+  labs(
+    title = "Coherent Forecast Reconciliation Across a Crossed State-by-Purpose Structure",
+    subtitle = "Observed trips (dark gray, 2011 Q1-2017 Q4) vs 8-quarter holdout forecasts trained through 2015 Q4",
+    x = NULL,
+    y = "Overnight trips (thousands)",
+    colour = "Forecast method",
+    caption = "Source: Tourism Research Australia (fpp3::tourism); additive Holt-Winters base models."
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    legend.position = "bottom",
+    panel.grid.minor = element_blank(),
+    strip.text = element_text(face = "bold", size = 9.5)
+  )
+```
+
+###
+
+Across the 9-panel crossed grid, `OLS reconciled` blends information from the smoother marginal series (`Both States` and `Both Purposes`) into the noisier state-by-purpose cells, lifting the bottom-cell forecasts closer to the `2016`–`2017` actuals while guaranteeing that every row and column adds up exactly.
+
+### Exercise 12
+
+Commit and push your completed reconciliation analysis with an informative message:
+
+```default
+Compare single-level and MinT forecast reconciliation on tourism data
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: single-level-methods-and-optimal-reconciliation-12
+#| echo: false
+learnr2::question(
+  "Commit and push your completed reconciliation analysis with an informative message: Compare single-level and MinT forecast reconciliation on tourism data In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+c83e4d1 Compare single-level and MinT forecast reconciliation on tourism data
+a4c91e2 Explore hierarchical, grouped, and mixed tourism and PBS series
+7f20b18 Initial commit with analysis.qmd and .gitignore
+```
+
+###
+
+Your repository now documents the full coherent forecasting pipeline from structural aggregation keys through point and probabilistic reconciliation evaluation.
+
+## Summary
+
+This tutorial covered [Chapter 11: Forecasting Hierarchical and Grouped Time Series](https://otexts.com/fpp3/hierarchical-forecasting.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You have learned how to represent nested, crossed, and mixed time series structures with summing matrices, diagnose base forecast incoherence, and reconcile point and distributional forecasts across every aggregation level.
+
+For deeper mathematical derivations of trace-minimizing and distributional reconciliation, consult Wickramasuriya, Athanasopoulos, and Hyndman's 2019 *JASA* article on [MinT trace-minimization reconciliation](https://robjhyndman.com/publications/mint/), Panagiotelis, Gamakumara, Athanasopoulos, and Hyndman's 2023 *EJOR* study on [score-optimal probabilistic reconciliation](https://robjhyndman.com/publications/prob-hts/), and the **[fabletools](https://fabletools.tidyverts.org/reference/reconcile.html)** reconciliation reference documentation.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/hierarchical-forecasting/blob/main/analysis.qmd`.
+
+###
+
+Reconciliation lets domain teams maintain specialized models at every decision tier—macroeconomic models at the national tier and seasonal models at regional tiers—without sacrificing accounting consistency across reports.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/hierarchical-forecasting/`.
+
+###
+
+Sharing reconciled point and interval forecasts on a live web page gives stakeholders across regional, state, and national divisions a single coherent view of expected demand and uncertainty.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "hierarchical-forecasting")
+```

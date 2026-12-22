@@ -1,0 +1,1257 @@
+---
+title: "Advanced Forecasting Methods"
+subtitle: "Multi-seasonal STL and dynamic harmonic regression, vector autoregressions, neural network autoregressions, and bagged forecasts."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 12
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(fpp3)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 12: Advanced Forecasting Methods](https://otexts.com/fpp3/advanced.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn how to model overlapping sub-daily and calendar seasonalities with multi-seasonal STL and Fourier dynamic harmonic regression, forecast mutually dependent macroeconomic series with vector autoregressions, capture asymmetric nonlinear cycles with neural network autoregressions, and stabilize exponential smoothing predictions through STL block bootstrapping and bagging.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `advanced-forecasting`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Advanced Forecasting Methods"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named advanced-forecasting. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Advanced Forecasting Methods\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Standard univariate ETS and seasonal ARIMA models handle a single integer seasonal period and one-way predictor effects, whereas sub-daily sensors, interdependent economic indicators, and asymmetric physical cycles demand richer structures.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[fpp3](https://cran.r-project.org/package=fpp3)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, fpp3, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fpp3)
+library(scales)
+```
+
+###
+
+Loading **fpp3** attaches **[tsibble](https://tsibble.tidyverts.org/)**, **[tsibbledata](https://tsibbledata.tidyverts.org/)**, **[feasts](https://feasts.tidyverts.org/)**, and **[fable](https://fable.tidyverts.org/)**, giving immediate access to `pedestrian`, `vic_elec`, `us_change`, and `aus_production` alongside base R's `sunspot.year`.
+
+## Complex seasonality and vector autoregressions
+
+High-frequency series such as hourly footfall and half-hourly electricity load exhibit nested daily, weekly, and annual rhythms, while macroeconomic aggregates like consumption and income feed back into one another across quarters. This section models multi-period seasonality on `pedestrian` and `vic_elec` before estimating joint vector autoregressions on `us_change`.
+
+### Exercise 1
+
+Add a chunk to `analysis.qmd` that filters `pedestrian` to `"Southern Cross Station"` from `"2015-03-01"` through `"2015-03-28"` (four full weeks of hourly foot-traffic counts), classifies each date into `"Weekend"` (Saturday or Sunday) versus `"Weekday"`, and summarizes the row count `n`, overall average `mean_count`, peak hourly count `max_count`, weekday hourly mean `weekday_mean`, and weekend hourly mean `weekend_mean`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-1
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that filters pedestrian to \"Southern Cross Station\" from \"2015-03-01\" through \"2015-03-28\" (four full weeks of hourly foot-traffic counts), classifies each date into \"Weekend\" (Saturday or Sunday) versus \"Weekday\", and summarizes the row count n, overall average mean_count, peak hourly count max_count, weekday hourly mean weekday_mean, and weekend hourly mean weekend_mean. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-1-answer
+#| echo: true
+pedestrian |>
+  filter(
+    Sensor == "Southern Cross Station",
+    Date >= as.Date("2015-03-01"),
+    Date <= as.Date("2015-03-28")
+  ) |>
+  mutate(
+    day_type = if_else(
+      wday(Date, label = TRUE) %in% c("Sat", "Sun"),
+      "Weekend",
+      "Weekday"
+    )
+  ) |>
+  as_tibble() |>
+  summarise(
+    n = n(),
+    mean_count = mean(Count),
+    max_count = max(Count),
+    weekday_mean = mean(Count[day_type == "Weekday"]),
+    weekend_mean = mean(Count[day_type == "Weekend"])
+  )
+```
+
+###
+
+Across all `672` hourly observations (`476` pedestrians per hour overall, peaking at `3,138`), commuter traffic averages `629` people per hour on weekdays versus only `94.0` on weekends—demonstrating why an hourly `24`-period cycle alone misses the dramatic `168`-hour weekly regime shift.
+
+### Exercise 2
+
+Replace the code in that chunk so that it fits a robust multi-seasonal STL decomposition to the square root of `Count` on that four-week `"Southern Cross Station"` subset with `"day"` and `"week"` seasonal periods, extracts the decomposition components, and summarizes the standard deviation and interquartile range of `trend`, `season_day`, `season_week`, and `remainder`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits a robust multi-seasonal STL decomposition to the square root of Count on that four-week \"Southern Cross Station\" subset with \"day\" and \"week\" seasonal periods, extracts the decomposition components, and summarizes the standard deviation and interquartile range of trend, season_day, season_week, and remainder. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-2-answer
+#| echo: true
+pedestrian |>
+  filter(
+    Sensor == "Southern Cross Station",
+    Date >= as.Date("2015-03-01"),
+    Date <= as.Date("2015-03-28")
+  ) |>
+  model(
+    stl = STL(
+      sqrt(Count) ~ season(period = "day") + season(period = "week"),
+      robust = TRUE
+    )
+  ) |>
+  components() |>
+  as_tibble() |>
+  summarise(
+    sd_trend = sd(trend),
+    iqr_trend = IQR(trend),
+    sd_day = sd(season_day),
+    iqr_day = IQR(season_day),
+    sd_week = sd(season_week),
+    iqr_week = IQR(season_week),
+    sd_rem = sd(remainder),
+    iqr_rem = IQR(remainder)
+  )
+```
+
+###
+
+Working on the square-root scale keeps implied count predictions non-negative, and the component spreads confirm that daily rush-hour swings (`sd_day = 15.1`, `iqr_day = 24.3`) and weekly commuter drops (`sd_week = 8.93`) dwarf the nearly flat four-week `trend` (`sd_trend = 0.148`).
+
+### Exercise 3
+
+Replace the code in that chunk so that it plots the multi-seasonal STL component panels for that four-week `"Southern Cross Station"` slice, with an informative title and x-axis label. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots the multi-seasonal STL component panels for that four-week \"Southern Cross Station\" slice, with an informative title and x-axis label. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-3-answer
+#| echo: true
+#| fig-alt: "Five-panel STL decomposition chart of square-root hourly pedestrian counts at Southern Cross Station across March 1 to March 28, 2015, displaying observed sqrt(Count), trend, season_day, season_week, and remainder against hourly Date_Time. Daily seasonality shows twin weekday rush-hour spikes spanning roughly -20 to +30 on the square-root scale while season_week drops sharply every weekend."
+pedestrian |>
+  filter(
+    Sensor == "Southern Cross Station",
+    Date >= as.Date("2015-03-01"),
+    Date <= as.Date("2015-03-28")
+  ) |>
+  model(
+    stl = STL(
+      sqrt(Count) ~ season(period = "day") + season(period = "week"),
+      robust = TRUE
+    )
+  ) |>
+  components() |>
+  autoplot() +
+  labs(
+    title = "Multi-seasonal STL decomposition: Southern Cross Station",
+    x = "Hour (March 2015)"
+  )
+```
+
+###
+
+Comparing the gray reference bars along the left margin of each panel prevents misreading vertical axes: `trend` has a wide bar because it barely moves over four weeks, whereas `season_day` and `season_week` account for almost all systematic variation.
+
+### Exercise 4
+
+Hold out the fourth week (`Date > "2015-03-21"`, `168` hours) and train two competing models on the first three weeks (`504` hours) of `"Southern Cross Station"` square-root counts: `stl_ets` (combining the robust daily-plus-weekly STL decomposition with a non-seasonal ETS forecaster on the seasonally adjusted series) and `dhr` (a dynamic harmonic regression with non-seasonal `ARIMA(2, 0, 1)` errors, zero seasonal ARIMA orders, `K = 6` daily Fourier pairs, and `K = 3` weekly Fourier pairs). Forecast one week ahead and report out-of-sample `RMSE` and `MAE` against the four-week series. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-4
+#| echo: false
+learnr2::question(
+  "Hold out the fourth week (Date > \"2015-03-21\", 168 hours) and train two competing models on the first three weeks (504 hours) of \"Southern Cross Station\" square-root counts: stl_ets (combining the robust daily-plus-weekly STL decomposition with a non-seasonal ETS forecaster on the seasonally adjusted series) and dhr (a dynamic harmonic regression with non-seasonal ARIMA(2, 0, 1) errors, zero seasonal ARIMA orders, K = 6 daily Fourier pairs, and K = 3 weekly Fourier pairs). Forecast one week ahead and report out-of-sample RMSE and MAE against the four-week series. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-4-answer
+#| echo: true
+ped_4wk <- pedestrian |>
+  filter(
+    Sensor == "Southern Cross Station",
+    Date >= as.Date("2015-03-01"),
+    Date <= as.Date("2015-03-28")
+  )
+
+ped_4wk |>
+  filter(Date <= as.Date("2015-03-21")) |>
+  model(
+    stl_ets = decomposition_model(
+      STL(sqrt(Count) ~ season(period = "day") + season(period = "week"), robust = TRUE),
+      ETS(season_adjust ~ season("N"))
+    ),
+    dhr = ARIMA(
+      sqrt(Count) ~ PDQ(0, 0, 0) + pdq(2, 0, 1) +
+        fourier(period = "day", K = 6) + fourier(period = "week", K = 3)
+    )
+  ) |>
+  forecast(h = "1 week") |>
+  accuracy(ped_4wk) |>
+  select(.model, .type, RMSE, MAE)
+```
+
+###
+
+Dynamic harmonic regression (`RMSE = 336`, `MAE = 196`) substantially outperforms `stl_ets` (`RMSE = 487`, `MAE = 422`) on the held-out week, and unlike automated piecewise-trend harmonic regressions such as Prophet—which assume uncorrelated white-noise errors—`dhr` explicitly absorbs short-run serial correlation through its `ARIMA(2, 0, 1)` error structure.
+
+### Exercise 5
+
+Turn to `vic_elec` for calendar years `2013` and `2014` (`730` days), aggregating half-hourly observations by `Date` into daily total `Demand` in gigawatt-hours (dividing the daily megawatt-hour sum by `1,000`), daily maximum `Temperature`, and whether any half-hour was a `Holiday`. Define `Working_Day` (true when neither `Holiday` nor Saturday/Sunday) and a piecewise cooling knot `Cooling` equal to the larger of `Temperature` and `20`, then summarize days `n`, minimum and maximum daily GWh (`min_gwh`, `max_gwh`), working-day and non-working-day averages (`work_mean`, `nonwork_mean`), and the proportion of days warmer than `20` degrees Celsius (`prop_above_20`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-5
+#| echo: false
+learnr2::question(
+  "Turn to vic_elec for calendar years 2013 and 2014 (730 days), aggregating half-hourly observations by Date into daily total Demand in gigawatt-hours (dividing the daily megawatt-hour sum by 1,000), daily maximum Temperature, and whether any half-hour was a Holiday. Define Working_Day (true when neither Holiday nor Saturday/Sunday) and a piecewise cooling knot Cooling equal to the larger of Temperature and 20, then summarize days n, minimum and maximum daily GWh (min_gwh, max_gwh), working-day and non-working-day averages (work_mean, nonwork_mean), and the proportion of days warmer than 20 degrees Celsius (prop_above_20). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-5-answer
+#| echo: true
+vic_elec |>
+  filter(year(Date) >= 2013) |>
+  index_by(Date) |>
+  summarise(
+    Demand = sum(Demand) / 1000,
+    Temperature = max(Temperature),
+    Holiday = any(Holiday)
+  ) |>
+  mutate(
+    DOW = wday(Date, label = TRUE),
+    Working_Day = !Holiday & !(DOW %in% c("Sat", "Sun")),
+    Cooling = pmax(Temperature, 20)
+  ) |>
+  as_tibble() |>
+  summarise(
+    n = n(),
+    min_gwh = min(Demand),
+    max_gwh = max(Demand),
+    work_mean = mean(Demand[Working_Day]),
+    nonwork_mean = mean(Demand[!Working_Day]),
+    prop_above_20 = mean(Temperature > 20)
+  )
+```
+
+###
+
+Across `730` days (`50.8%` with daily highs exceeding `20` degrees Celsius), Victorian grid load spans `166` to `347` GWh per day and averages `234` GWh on working days compared with `197` GWh on weekends and public holidays.
+
+### Exercise 6
+
+Replace the code in that chunk so that it plots daily Victorian electricity `Demand` (GWh) against daily maximum `Temperature` (degrees Celsius) for `2013`–`2014`, coloring points by `Working_Day` with semi-transparency so overlapping days remain legible. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots daily Victorian electricity Demand (GWh) against daily maximum Temperature (degrees Celsius) for 2013-2014, coloring points by Working_Day with semi-transparency so overlapping days remain legible. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-6-answer
+#| echo: true
+#| fig-alt: "Scatter plot of daily Victorian electricity demand in GWh against daily maximum Melbourne temperature in degrees Celsius for 2013 and 2014, colored by Working_Day. Both working and non-working days trace a pronounced V-shaped curve with minimum demand near 20 degrees Celsius, rising for winter heating below 20 degrees and climbing steeply toward 347 GWh during summer heatwaves above 35 degrees, with working days shifted roughly 30 GWh higher."
+vic_elec |>
+  filter(year(Date) >= 2013) |>
+  index_by(Date) |>
+  summarise(
+    Demand = sum(Demand) / 1000,
+    Temperature = max(Temperature),
+    Holiday = any(Holiday)
+  ) |>
+  mutate(
+    DOW = wday(Date, label = TRUE),
+    Working_Day = !Holiday & !(DOW %in% c("Sat", "Sun"))
+  ) |>
+  ggplot(aes(x = Temperature, y = Demand, colour = Working_Day)) +
+  geom_point(alpha = 0.65) +
+  labs(
+    title = "Daily Victorian electricity load vs maximum temperature (2013-2014)",
+    x = "Daily maximum temperature (degrees Celsius)",
+    y = "Daily demand (GWh)",
+    colour = "Working day"
+  ) +
+  theme_minimal()
+```
+
+###
+
+Electricity load follows a sharp V-shaped thermal response: cold winter days below `20` degrees drive electric heating, hot afternoons above `20` degrees trigger air-conditioning spikes up to `347` GWh, and working days sit roughly `30` GWh above weekend and holiday curves across every temperature regime.
+
+### Exercise 7
+
+Fit a dynamic harmonic regression `dhr_temp` on daily `2013`–`2014` `vic_elec` data through `"2014-12-17"` (`716` training days), modeling `Demand` with `Temperature`, `Cooling`, `Working_Day`, weekly (`K = 2`) and yearly (`K = 4`) Fourier terms, `ARIMA(1, 0, 1)` non-seasonal errors, and zero seasonal ARIMA orders. Print the tidied slope estimates for `Temperature`, `Cooling`, and `Working_DayTRUE`, and below that evaluate out-of-sample `RMSE`, `MAE`, and `MAPE` on the `14`-day holdout (`"2014-12-18"` through `"2014-12-31"`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-7
+#| echo: false
+learnr2::question(
+  "Fit a dynamic harmonic regression dhr_temp on daily 2013-2014 vic_elec data through \"2014-12-17\" (716 training days), modeling Demand with Temperature, Cooling, Working_Day, weekly (K = 2) and yearly (K = 4) Fourier terms, ARIMA(1, 0, 1) non-seasonal errors, and zero seasonal ARIMA orders. Print the tidied slope estimates for Temperature, Cooling, and Working_DayTRUE, and below that evaluate out-of-sample RMSE, MAE, and MAPE on the 14-day holdout (\"2014-12-18\" through \"2014-12-31\"). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-7-answer
+#| echo: true
+elec_daily <- vic_elec |>
+  filter(year(Date) >= 2013) |>
+  index_by(Date) |>
+  summarise(
+    Demand = sum(Demand) / 1000,
+    Temperature = max(Temperature),
+    Holiday = any(Holiday)
+  ) |>
+  mutate(
+    DOW = wday(Date, label = TRUE),
+    Working_Day = !Holiday & !(DOW %in% c("Sat", "Sun")),
+    Cooling = pmax(Temperature, 20)
+  )
+
+fit_elec <- elec_daily |>
+  filter(Date <= as.Date("2014-12-17")) |>
+  model(
+    dhr_temp = ARIMA(
+      Demand ~ PDQ(0, 0, 0) + pdq(1, 0, 1) +
+        Temperature + Cooling + Working_Day +
+        fourier(period = "week", K = 2) + fourier(period = "year", K = 4)
+    )
+  )
+
+tidy(fit_elec) |>
+  filter(term %in% c("Temperature", "Cooling", "Working_DayTRUE"))
+
+fit_elec |>
+  forecast(new_data = elec_daily |> filter(Date > as.Date("2014-12-17"))) |>
+  accuracy(elec_daily) |>
+  select(.model, RMSE, MAE, MAPE)
+```
+
+###
+
+Below `20` degrees each extra degree lowers heating load by `-2.59` GWh, above `20` degrees the net cooling slope flips positive to `-2.59 + 4.96 = +2.37` GWh per degree, working days add `+28.5` GWh, and scenario forecasts over the final `14` days of December achieve `MAPE = 8.35%` (`RMSE = 19.9` GWh)—though in live operations future temperatures must come from meteorological forecasts or weather scenarios.
+
+### Exercise 8
+
+Dynamic regression treats predictors as strictly one-way inputs, whereas macroeconomic variables affect one another in both directions. Replace the code in that chunk so that it fits two vector autoregressions on quarterly US percentage changes in `Consumption` and `Income` from `us_change`—`aicc` (selecting lag length $p$ via `AICc`) and `bic` (selecting lag length $p$ via `BIC`)—printing both the model table and its model-fit summary (`log_lik`, `AIC`, `AICc`, `BIC`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-8
+#| echo: false
+learnr2::question(
+  "Dynamic regression treats predictors as strictly one-way inputs, whereas macroeconomic variables affect one another in both directions. Replace the code in that chunk so that it fits two vector autoregressions on quarterly US percentage changes in Consumption and Income from us_change - aicc (selecting lag length p via AICc) and bic (selecting lag length p via BIC) - printing both the model table and its model-fit summary (log_lik, AIC, AICc, BIC). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-8-answer
+#| echo: true
+fit_var <- us_change |>
+  model(
+    aicc = VAR(vars(Consumption, Income)),
+    bic = VAR(vars(Consumption, Income), ic = "bic")
+  )
+
+fit_var
+
+glance(fit_var) |>
+  select(.model, log_lik, AIC, AICc, BIC)
+```
+
+###
+
+A $K$-variable `VAR(p)` estimates $K + pK^2$ slope and intercept parameters across its $K$ equations, so `BIC`'s steeper parameter penalty selects a `6`-coefficient `VAR(1)` (`BIC = 869`) while `AICc` favors a `22`-coefficient `VAR(5)` (`AICc = 806` vs `837`).
+
+### Exercise 9
+
+Check whether `VAR(1)` is too parsimonious by computing innovation autocorrelations up to lag `8` for both `aicc` and `bic` on `us_change`, then selecting the single lag with the largest absolute autocorrelation for each `.model` and `.response` combination. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-9
+#| echo: false
+learnr2::question(
+  "Check whether VAR(1) is too parsimonious by computing innovation autocorrelations up to lag 8 for both aicc and bic on us_change, then selecting the single lag with the largest absolute autocorrelation for each .model and .response combination. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-9-answer
+#| echo: true
+us_change |>
+  model(
+    aicc = VAR(vars(Consumption, Income)),
+    bic = VAR(vars(Consumption, Income), ic = "bic")
+  ) |>
+  augment() |>
+  ACF(.innov, lag_max = 8) |>
+  as_tibble() |>
+  slice_max(abs(acf), n = 1, by = c(.model, .response))
+```
+
+###
+
+Under `bic` (`VAR(1)`), `Consumption` innovations retain substantial lag-3 autocorrelation (`acf = 0.282`, well outside the $\pm 1.96 / \sqrt{198} = \pm 0.139$ white-noise bounds), whereas `aicc` (`VAR(5)`) keeps every `Consumption` and `Income` residual autocorrelation within `[-0.135, 0.103]`.
+
+### Exercise 10
+
+Replace the code in that chunk so that it forecasts `8` quarters ahead (`2019 Q3` through `2021 Q2`) from the `aicc`-selected `VAR(5)` model on `us_change` and displays a three-column table with `Quarter`, `consumption_fc`, and `income_fc`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it forecasts 8 quarters ahead (2019 Q3 through 2021 Q2) from the aicc-selected VAR(5) model on us_change and displays a three-column table with Quarter, consumption_fc, and income_fc. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-10-answer
+#| echo: true
+us_change |>
+  model(aicc = VAR(vars(Consumption, Income))) |>
+  forecast(h = 8) |>
+  as_tibble() |>
+  transmute(
+    Quarter,
+    consumption_fc = .mean[, "Consumption"],
+    income_fc = .mean[, "Income"]
+  )
+```
+
+###
+
+Multi-step VAR forecasts iterate recursively—plugging one-step predictions (`0.581%` for `Consumption` and `0.651%` for `Income` in `2019 Q3`) into both equations at `2019 Q4` (`0.619%` and `0.320%`) and onward until both trajectories settle near `0.74%` and `0.67%` by `2021 Q2`.
+
+### Exercise 11
+
+Replace the code in that chunk with a polished plot showing quarterly US `Consumption` and `Income` growth from `2012 Q1` onward alongside the `8`-quarter `VAR(5)` point forecasts and `80%`/`95%` prediction intervals, complete with a clear title, subtitle, axis labels, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with a polished plot showing quarterly US Consumption and Income growth from 2012 Q1 onward alongside the 8-quarter VAR(5) point forecasts and 80%/95% prediction intervals, complete with a clear title, subtitle, axis labels, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-11-answer
+#| echo: true
+#| fig-alt: "Two-panel time series forecast chart of quarterly percentage changes in US Consumption (top) and Income (bottom) from 2012 Q1 to 2019 Q2 in black, followed by 8-quarter recursive VAR(5) forecasts through 2021 Q2 in blue with shaded 80% and 95% prediction intervals. Consumption forecasts stabilize around 0.7% per quarter with tighter intervals roughly spanning -0.5% to +2.0%, whereas more volatile Income has wider 95% bands spanning roughly -1.5% to +3.0%."
+us_change |>
+  model(var5 = VAR(vars(Consumption, Income))) |>
+  forecast(h = 8) |>
+  autoplot(us_change |> filter(year(Quarter) >= 2012)) +
+  labs(
+    title = "Recursive VAR(5) forecasts of US consumption and disposable income",
+    subtitle = "Quarterly percentage changes (2012 Q1 - 2019 Q2 observed, 8-quarter joint forecast)",
+    x = "Quarter",
+    y = "Quarterly change (%)",
+    caption = "Source: fpp3::us_change (Federal Reserve Bank of St. Louis)."
+  )
+```
+
+###
+
+Jointly modeling feedback yields narrower `95%` prediction bands for smoother `Consumption` than for volatile `Income`, while letting lagged shocks in each series propagate symmetrically into the other's forecast path.
+
+### Exercise 12
+
+Commit `analysis.qmd` with a descriptive commit message such as:
+
+```default
+Add multi-seasonal STL, DHR, and VAR(5) forecast plot
+```
+
+Push to GitHub. In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: complex-seasonality-and-vector-autoregressions-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with a descriptive commit message such as: Add multi-seasonal STL, DHR, and VAR(5) forecast plot Push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+a4c91e2 Add multi-seasonal STL, DHR, and VAR(5) forecast plot
+7b30d18 Load tidyverse, fpp3, and scales in analysis.qmd
+1e08f45 Initial commit with analysis.qmd and .gitignore
+```
+
+###
+
+Keeping only the polished graphic in each section chunk produces a clean, readable report while your commit history preserves the exploratory modeling steps.
+
+## Neural network autoregression and bagged forecasts
+
+Linear autoregressions generate strictly symmetric cycles and rely on a single parameter fit, whereas feed-forward neural network autoregressions pass lagged values through nonlinear hidden units and bootstrap aggregating ("bagging") averages forecasts across block-resampled STL remainders. This section evaluates neural network autoregressions on annual `sunspot.year` counts and bagged exponential smoothing on quarterly Australian `Cement` production.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that converts base R's annual `sunspot.year` series into a tsibble and summarizes total years `n`, `start_yr`, `end_yr`, `min_spots`, `median_spots`, `mean_spots`, `max_spots`, and the count of years with zero recorded sunspots (`zero_years`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that converts base R's annual sunspot.year series into a tsibble and summarizes total years n, start_yr, end_yr, min_spots, median_spots, mean_spots, max_spots, and the count of years with zero recorded sunspots (zero_years). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-1-answer
+#| echo: true
+sunspot.year |>
+  as_tsibble() |>
+  as_tibble() |>
+  summarise(
+    n = n(),
+    start_yr = min(index),
+    end_yr = max(index),
+    min_spots = min(value),
+    median_spots = median(value),
+    mean_spots = mean(value),
+    max_spots = max(value),
+    zero_years = sum(value == 0)
+  )
+```
+
+###
+
+Spanning `289` years from `1700` to `1988`, annual sunspot numbers range from `0` (observed in `3` solar minima) up to `190`, with a right-skewed mean (`48.6`) exceeding the median (`39.0`) because solar cycles surge rapidly to sharp peaks and decay more gradually.
+
+### Exercise 2
+
+With random seed `1`, replace the code in that chunk so that it fits both a linear order-`9` autoregression (`ar9`) and a single-hidden-layer neural network autoregression (`nn`, averaging `10` random starting weight networks) to the square root of `value` in the `sunspot.year` tsibble, printing the model specification table and comparing training `RMSE` and `MAE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-2
+#| echo: false
+learnr2::question(
+  "With random seed 1, replace the code in that chunk so that it fits both a linear order-9 autoregression (ar9) and a single-hidden-layer neural network autoregression (nn, averaging 10 random starting weight networks) to the square root of value in the sunspot.year tsibble, printing the model specification table and comparing training RMSE and MAE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-2-answer
+#| echo: true
+set.seed(1)
+fit_spots <- sunspot.year |>
+  as_tsibble() |>
+  model(
+    ar9 = AR(sqrt(value) ~ order(9)),
+    nn = NNETAR(sqrt(value), n_networks = 10)
+  )
+
+fit_spots
+
+accuracy(fit_spots) |>
+  select(.model, RMSE, MAE)
+```
+
+###
+
+Automatic lag selection chooses `p = 9` lagged inputs from the AIC-optimal linear AR model and `k = (9 + 0 + 1) / 2 = 5` sigmoid hidden nodes (`NNAR(9,5)`), cutting one-step training `RMSE` from `13.6` (`ar9`) to `8.96` (`nn`) by allowing nonlinear interactions among the nine lags.
+
+### Exercise 3
+
+Because neural networks lack a closed-form Gaussian forecast variance, prediction distributions are built by iteratively feeding simulated innovations back through the network. With random seed `1`, replace the code in that chunk so that it fits `NNAR` (`10` networks) to square-root `sunspot.year`, simulates `9` future `30`-year sample paths (`1989`–`2018`), and summarizes total simulated points `n_sim`, `min_sim`, `median_sim`, and `max_sim`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-3
+#| echo: false
+learnr2::question(
+  "Because neural networks lack a closed-form Gaussian forecast variance, prediction distributions are built by iteratively feeding simulated innovations back through the network. With random seed 1, replace the code in that chunk so that it fits NNAR (10 networks) to square-root sunspot.year, simulates 9 future 30-year sample paths (1989-2018), and summarizes total simulated points n_sim, min_sim, median_sim, and max_sim. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-3-answer
+#| echo: true
+set.seed(1)
+sunspot.year |>
+  as_tsibble() |>
+  model(nn = NNETAR(sqrt(value), n_networks = 10)) |>
+  generate(times = 9, h = 30) |>
+  as_tibble() |>
+  summarise(
+    n_sim = n(),
+    min_sim = min(.sim),
+    median_sim = median(.sim),
+    max_sim = max(.sim)
+  )
+```
+
+###
+
+Across all `270` simulated annual draws (`9` paths times `30` years), the square-root transformation guarantees strictly positive counts (`min_sim = 2.15`) while reproducing realistic solar cycle amplitudes (`median_sim = 63.1`, `max_sim = 199`).
+
+### Exercise 4
+
+With random seed `1`, replace the code in that chunk so that it plots observed `sunspot.year` counts from `1900` through `1988` alongside those `9` simulated `30`-year `NNAR(9,5)` trajectories (`1989`–`2018`), hiding the legend and labeling both axes clearly. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-4
+#| echo: false
+learnr2::question(
+  "With random seed 1, replace the code in that chunk so that it plots observed sunspot.year counts from 1900 through 1988 alongside those 9 simulated 30-year NNAR(9,5) trajectories (1989-2018), hiding the legend and labeling both axes clearly. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-4-answer
+#| echo: true
+#| fig-alt: "Line chart of observed annual sunspot counts from 1900 to 1988 in black followed by nine colored simulated 30-year NNAR(9,5) sample paths from 1989 to 2018. Every simulated trajectory reproduces roughly 10-to-11-year solar cycles with steep ascents and slower descents, peaking between 100 and 199 sunspots and dipping near zero at cycle minima."
+set.seed(1)
+spots_ts <- sunspot.year |> as_tsibble()
+
+spots_ts |>
+  model(nn = NNETAR(sqrt(value), n_networks = 10)) |>
+  generate(times = 9, h = 30) |>
+  autoplot(.sim) +
+  autolayer(spots_ts |> filter(index >= 1900), value) +
+  theme_minimal() +
+  theme(legend.position = "none") +
+  labs(
+    title = "Nine simulated 30-year sunspot trajectories from NNAR(9,5)",
+    x = "Year",
+    y = "Annual sunspot count"
+  )
+```
+
+###
+
+Repeatedly simulating hundreds or thousands of these sample paths—sampling error draws from fitted Gaussian noise or empirical training residuals—is exactly how `fable` constructs prediction intervals for `NNETAR` models.
+
+### Exercise 5
+
+Compare how linear `AR(9)` and nonlinear `NNAR(9,5)` shape solar cycle asymmetry. With random seed `1`, forecast `30` years ahead (`200` simulation paths) from both models fitted to square-root `sunspot.year`, filter to `1989`–`2002`, and reshape `.model` across columns (`index`, `ar9`, `nn`) to inspect the first predicted trough-to-peak cycle. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-5
+#| echo: false
+learnr2::question(
+  "Compare how linear AR(9) and nonlinear NNAR(9,5) shape solar cycle asymmetry. With random seed 1, forecast 30 years ahead (200 simulation paths) from both models fitted to square-root sunspot.year, filter to 1989-2002, and reshape .model across columns (index, ar9, nn) to inspect the first predicted trough-to-peak cycle. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-5-answer
+#| echo: true
+set.seed(1)
+sunspot.year |>
+  as_tsibble() |>
+  model(
+    ar9 = AR(sqrt(value) ~ order(9)),
+    nn = NNETAR(sqrt(value), n_networks = 10)
+  ) |>
+  forecast(h = 30, times = 200) |>
+  as_tibble() |>
+  filter(index <= 2002) |>
+  select(.model, index, .mean) |>
+  pivot_wider(names_from = .model, values_from = .mean)
+```
+
+###
+
+From the `1989` high (`161` under `nn`), `NNAR(9,5)` takes `7` years (`1989` to `1996`, `18.0`) to decay to a solar minimum and just `5` years (`1996` to `2001`, `109`) to climb back to the next peak, capturing the fast-rise, slow-fall asymmetry that symmetric linear autoregressions damp out.
+
+### Exercise 6
+
+Turn to quarterly Australian `Cement` production (thousands of tonnes) in `aus_production` from `1988 Q1` onward (`90` quarters through `2010 Q2`). Fit an STL decomposition on the `80`-quarter training window through `2007 Q4` and summarize training length `n`, the standard deviations of `trend`, `season_year`, and `remainder`, plus the lag-1 autocorrelation `rem_acf1` of `remainder`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-6
+#| echo: false
+learnr2::question(
+  "Turn to quarterly Australian Cement production (thousands of tonnes) in aus_production from 1988 Q1 onward (90 quarters through 2010 Q2). Fit an STL decomposition on the 80-quarter training window through 2007 Q4 and summarize training length n, the standard deviations of trend, season_year, and remainder, plus the lag-1 autocorrelation rem_acf1 of remainder. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-6-answer
+#| echo: true
+cement_stl <- aus_production |>
+  filter(year(Quarter) >= 1988, year(Quarter) <= 2007) |>
+  select(Quarter, Cement) |>
+  model(stl = STL(Cement))
+
+comp_cem <- components(cement_stl)
+rem_acf1 <- comp_cem |> ACF(remainder, lag_max = 1) |> pull(acf)
+
+comp_cem |>
+  as_tibble() |>
+  summarise(
+    n = n(),
+    sd_trend = sd(trend),
+    sd_season = sd(season_year),
+    sd_rem = sd(remainder)
+  ) |>
+  mutate(rem_acf1 = rem_acf1)
+```
+
+###
+
+Even after STL extracts the `80`-quarter `trend` (`sd_trend = 266`) and quarterly seasonality (`sd_season = 93.8`), the `remainder` (`sd_rem = 56.1`) exhibits noticeable lag-1 autocorrelation (`rem_acf1 = -0.409`)—which is why resampling individual quarters independently would destroy serial dependence and we instead resample contiguous multi-quarter blocks.
+
+### Exercise 7
+
+With random seed `1`, replace the code in that chunk so that it generates `15` block-bootstrapped historical `Cement` series over the `1988 Q1`–`2007 Q4` training index from that STL decomposition using an `8`-quarter (`2`-year) block size, drops `.model` and `Cement`, and summarizes `n_reps`, `total_rows`, `min_sim`, `mean_sim`, and `max_sim`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-7
+#| echo: false
+learnr2::question(
+  "With random seed 1, replace the code in that chunk so that it generates 15 block-bootstrapped historical Cement series over the 1988 Q1-2007 Q4 training index from that STL decomposition using an 8-quarter (2-year) block size, drops .model and Cement, and summarizes n_reps, total_rows, min_sim, mean_sim, and max_sim. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-7-answer
+#| echo: true
+set.seed(1)
+cement_train <- aus_production |>
+  filter(year(Quarter) >= 1988, year(Quarter) <= 2007) |>
+  select(Quarter, Cement)
+
+cement_train |>
+  model(stl = STL(Cement)) |>
+  generate(new_data = cement_train, times = 15, bootstrap_block_size = 8) |>
+  select(-.model, -Cement) |>
+  as_tibble() |>
+  summarise(
+    n_reps = n_distinct(.rep),
+    total_rows = n(),
+    min_sim = min(.sim),
+    mean_sim = mean(.sim),
+    max_sim = max(.sim)
+  )
+```
+
+###
+
+Passing the historical `cement_train` tsibble as `new_data` produces `15` synthetic `80`-quarter histories (`1,200` total rows spanning `1,169` to `2,649` thousand tonnes, `mean_sim = 1,845`) that share the observed trend and seasonal cycle while shuffling `2`-year remainder blocks.
+
+### Exercise 8
+
+With random seed `1`, replace the code in that chunk so that it plots those `15` block-bootstrapped `Cement` training series (`1988 Q1`–`2007 Q4`) in color overlaid with the actual `cement_train` series in black, suppressing the color legend. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-8
+#| echo: false
+learnr2::question(
+  "With random seed 1, replace the code in that chunk so that it plots those 15 block-bootstrapped Cement training series (1988 Q1-2007 Q4) in color overlaid with the actual cement_train series in black, suppressing the color legend. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-8-answer
+#| echo: true
+#| fig-alt: "Line chart of 15 colored STL block-bootstrapped quarterly Australian cement series from 1988 Q1 through 2007 Q4 overlaid with the observed Cement series in black. All 15 synthetic series track the early-1990s downturn near 1,300 thousand tonnes, the year-2000 pre-GST spike and drop, and the climb above 2,400 thousand tonnes by 2007 while varying smoothly by roughly plus or minus 100 thousand tonnes."
+set.seed(1)
+cement_train <- aus_production |>
+  filter(year(Quarter) >= 1988, year(Quarter) <= 2007) |>
+  select(Quarter, Cement)
+
+cement_train |>
+  model(stl = STL(Cement)) |>
+  generate(new_data = cement_train, times = 15, bootstrap_block_size = 8) |>
+  autoplot(.sim) +
+  autolayer(cement_train, Cement, colour = "black", linewidth = 0.7) +
+  guides(colour = "none") +
+  theme_minimal() +
+  labs(
+    title = "Fifteen STL block-bootstrapped Australian cement histories (1988-2007)",
+    x = "Quarter",
+    y = "Cement production ('000 tonnes)"
+  )
+```
+
+###
+
+Each colored replicate preserves both the long-run construction cycle and quarterly seasonality of Australian cement output while perturbing local shocks—creating realistic alternative histories on which separate exponential smoothing models can be estimated.
+
+### Exercise 9
+
+With random seed `1`, fit an automatic `ETS` model independently to each of those `15` block-bootstrapped `Cement` training series, forecast `10` quarters ahead (`2008 Q1`–`2010 Q2`), and summarize the minimum, mean, maximum, and standard deviation of the `15` point forecasts (`.mean`) at `2008 Q1` and `2010 Q2`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-9
+#| echo: false
+learnr2::question(
+  "With random seed 1, fit an automatic ETS model independently to each of those 15 block-bootstrapped Cement training series, forecast 10 quarters ahead (2008 Q1-2010 Q2), and summarize the minimum, mean, maximum, and standard deviation of the 15 point forecasts (.mean) at 2008 Q1 and 2010 Q2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-9-answer
+#| echo: true
+set.seed(1)
+cement_train <- aus_production |>
+  filter(year(Quarter) >= 1988, year(Quarter) <= 2007) |>
+  select(Quarter, Cement)
+
+cement_train |>
+  model(stl = STL(Cement)) |>
+  generate(new_data = cement_train, times = 15, bootstrap_block_size = 8) |>
+  select(-.model, -Cement) |>
+  model(ets = ETS(.sim)) |>
+  forecast(h = 10) |>
+  as_tibble() |>
+  filter(Quarter %in% yearquarter(c("2008 Q1", "2010 Q2"))) |>
+  summarise(
+    min_fc = min(.mean),
+    mean_fc = mean(.mean),
+    max_fc = max(.mean),
+    sd_fc = sd(.mean),
+    .by = Quarter
+  )
+```
+
+###
+
+Parameter and state-space model-selection uncertainty across the `15` perturbed histories spreads point predictions from `2,187` to `2,329` thousand tonnes in `2008 Q1` (`sd_fc = 40.9`) and from `2,404` to `2,515` in `2010 Q2` (`sd_fc = 27.4`), variation that a single direct `ETS` fit ignores.
+
+### Exercise 10
+
+Average those `15` bootstrap ETS point forecasts (with random seed `1`) at each future quarter to compute `bagged_mean`, fit a single direct `ETS` model to `cement_train` (`1988 Q1`–`2007 Q4`), and compare `direct_rmse`, `bagged_rmse`, `direct_mae`, and `bagged_mae` against actual `2008 Q1`–`2010 Q2` `Cement` output. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-10
+#| echo: false
+learnr2::question(
+  "Average those 15 bootstrap ETS point forecasts (with random seed 1) at each future quarter to compute bagged_mean, fit a single direct ETS model to cement_train (1988 Q1-2007 Q4), and compare direct_rmse, bagged_rmse, direct_mae, and bagged_mae against actual 2008 Q1-2010 Q2 Cement output. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-10-answer
+#| echo: true
+set.seed(1)
+cement <- aus_production |>
+  filter(year(Quarter) >= 1988) |>
+  select(Quarter, Cement)
+cement_train <- cement |> filter(year(Quarter) <= 2007)
+
+bagged_fc <- cement_train |>
+  model(stl = STL(Cement)) |>
+  generate(new_data = cement_train, times = 15, bootstrap_block_size = 8) |>
+  select(-.model, -Cement) |>
+  model(ets = ETS(.sim)) |>
+  forecast(h = 10) |>
+  summarise(bagged_mean = mean(.mean))
+
+direct_fc <- cement_train |>
+  model(ets = ETS(Cement)) |>
+  forecast(h = 10)
+
+cement |>
+  filter(year(Quarter) >= 2008) |>
+  as_tibble() |>
+  left_join(
+    direct_fc |> as_tibble() |> select(Quarter, direct_mean = .mean),
+    by = "Quarter"
+  ) |>
+  left_join(
+    bagged_fc |> as_tibble() |> select(Quarter, bagged_mean),
+    by = "Quarter"
+  ) |>
+  summarise(
+    direct_rmse = sqrt(mean((Cement - direct_mean)^2)),
+    bagged_rmse = sqrt(mean((Cement - bagged_mean)^2)),
+    direct_mae = mean(abs(Cement - direct_mean)),
+    bagged_mae = mean(abs(Cement - bagged_mean))
+  )
+```
+
+###
+
+Bootstrap aggregating trims test-set `RMSE` from `222` to `218` thousand tonnes (`MAE` from `191` to `190`) across the `2008`–`2010` downturn by damping model-selection and smoothing-parameter variance, trading extra computation for steadier out-of-sample accuracy.
+
+### Exercise 11
+
+With random seed `1`, replace the code in that chunk with a polished chart displaying actual Australian quarterly `Cement` production from `2000 Q1` through `2010 Q2`, the `10`-quarter direct `ETS` forecast fan (`2008 Q1`–`2010 Q2`), and the `15`-replicate bagged `ETS` ensemble mean overlaid in vermilion (`"#D55E00"`), with comma-formatted y-axis labels, title, subtitle, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-11
+#| echo: false
+learnr2::question(
+  "With random seed 1, replace the code in that chunk with a polished chart displaying actual Australian quarterly Cement production from 2000 Q1 through 2010 Q2, the 10-quarter direct ETS forecast fan (2008 Q1-2010 Q2), and the 15-replicate bagged ETS ensemble mean overlaid in vermilion (\"#D55E00\"), with comma-formatted y-axis labels, title, subtitle, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-11-answer
+#| echo: true
+#| fig-alt: "Time series forecast chart of quarterly Australian cement production in thousands of tonnes from 2000 Q1 to 2010 Q2 in black, showing the 10-quarter direct ETS forecast from 2008 Q1 to 2010 Q2 in blue with shaded 80% and 95% prediction bands alongside the vermilion bagged ETS ensemble mean line. Both forecast paths track seasonal peaks and troughs while the vermilion bagged trajectory runs slightly lower than direct ETS, sitting closer to actual 2009-2010 output."
+set.seed(1)
+cement <- aus_production |>
+  filter(year(Quarter) >= 1988) |>
+  select(Quarter, Cement)
+cement_train <- cement |> filter(year(Quarter) <= 2007)
+
+bagged_fc <- cement_train |>
+  model(stl = STL(Cement)) |>
+  generate(new_data = cement_train, times = 15, bootstrap_block_size = 8) |>
+  select(-.model, -Cement) |>
+  model(ets = ETS(.sim)) |>
+  forecast(h = 10) |>
+  summarise(bagged_mean = mean(.mean))
+
+cement_train |>
+  model(ets = ETS(Cement)) |>
+  forecast(h = 10) |>
+  autoplot(cement |> filter(year(Quarter) >= 2000)) +
+  autolayer(bagged_fc, bagged_mean, colour = "#D55E00", linewidth = 0.9) +
+  scale_y_continuous(labels = label_comma()) +
+  theme_minimal() +
+  labs(
+    title = "Direct vs bagged ETS forecasts of Australian cement production",
+    subtitle = "Trained on 1988 Q1 - 2007 Q4, evaluated over 2008 Q1 - 2010 Q2 (vermilion = 15-series bagged mean)",
+    x = "Quarter",
+    y = "Cement production ('000 tonnes)",
+    caption = "Source: fpp3::aus_production (Australian Bureau of Statistics)."
+  )
+```
+
+###
+
+The vermilion bagged curve tempers the upward trend extrapolation of the single direct `ETS` fit, pulling seasonal peaks closer to realized `2009`–`2010` cement output while remaining well inside the `80%` prediction fan.
+
+### Exercise 12
+
+Commit `analysis.qmd` with a descriptive commit message such as:
+
+```default
+Add sunspot NNAR analysis and bagged ETS cement forecast plot
+```
+
+Push to GitHub. In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: neural-network-autoregression-and-bagged-forecasts-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with a descriptive commit message such as: Add sunspot NNAR analysis and bagged ETS cement forecast plot Push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+9f12c7b Add sunspot NNAR analysis and bagged ETS cement forecast plot
+a4c91e2 Add multi-seasonal STL, DHR, and VAR(5) forecast plot
+7b30d18 Load tidyverse, fpp3, and scales in analysis.qmd
+```
+
+###
+
+With both sections committed, `analysis.qmd` pairs a multivariate `VAR(5)` macroeconomic forecast with an STL-bagged `ETS` ensemble evaluation.
+
+## Summary
+
+This tutorial covered [Chapter 12: Advanced Forecasting Methods](https://otexts.com/fpp3/advanced.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You have learned how to decompose and forecast sub-daily series with multiple seasonal periods via STL and Fourier dynamic harmonic regression, estimate jointly endogenous vector autoregressions selected by information criteria and residual diagnostics, model asymmetric nonlinear cycles and simulation-based prediction intervals with feed-forward neural network autoregressions, and reduce forecast variance through STL block bootstrapping and bagged exponential smoothing.
+
+To explore these methods in greater depth, consult the [**fable** package reference](https://fable.tidyverts.org/) for `VAR`, `NNETAR`, and decomposition forecasting interfaces, Sean J. Taylor and Benjamin Letham's [Prophet documentation](https://facebook.github.io/prophet/) for automated piecewise-trend harmonic models with holiday indicators, and Christoph Bergmeir, Rob J Hyndman, and José M. Benítez's [2016 *International Journal of Forecasting* paper on bagged exponential smoothing](https://robjhyndman.com/publications/bagging-ets/).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/advanced-forecasting/blob/main/analysis.qmd`.
+
+###
+
+Every advanced architecture in Chapter 12 trades extra parameters or simulation runtime against specific structural features—nested seasonalities, bidirectional feedback, asymmetric nonlinearity, or parameter instability—so out-of-sample benchmarks against simpler ARIMA and ETS baselines remain indispensable.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/advanced-forecasting/`.
+
+###
+
+Publishing `analysis.qmd` turns your reproducible time series workflow into a shareable forecast brief backed by version-controlled code.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "advanced-forecasting")
+```

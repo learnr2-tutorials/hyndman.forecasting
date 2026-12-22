@@ -1,0 +1,1162 @@
+---
+title: "Time Series Regression Models"
+subtitle: "Simple and multiple linear regression for time series, residual diagnostics, AICc predictor selection, scenario forecasts, and piecewise trends."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 7
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(fpp3)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 7: Time Series Regression Models](https://otexts.com/fpp3/regression.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn how to estimate simple and multiple linear regressions on time series by ordinary least squares, check residual autocorrelation and spurious-trend traps, select predictors using `AICc` and leave-one-out cross-validation, build calendar, harmonic, and scenario forecasts, and capture structural breaks with piecewise linear knots.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `time-series-regression`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Time Series Regression Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named time-series-regression. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Time Series Regression Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Time series regression links a target series $y_t$ to one or more explanatory series $x_{1,t}, \dots, x_{k,t}$ plus a zero-mean disturbance $\varepsilon_t$ that captures unmodeled shocks.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[fpp3](https://cran.r-project.org/package=fpp3)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, fpp3, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fpp3)
+library(scales)
+```
+
+###
+
+Loading **fpp3** attaches **[tsibble](https://tsibble.tidyverts.org/)**, **[tsibbledata](https://tsibbledata.tidyverts.org/)**, **[feasts](https://feasts.tidyverts.org/)**, and **[fable](https://fable.tidyverts.org/)** alongside the chapter datasets `us_change`, `aus_production`, `aus_airpassengers`, `guinea_rice`, `us_gasoline`, `souvenirs`, and `boston_marathon`.
+
+## Multiple regression, diagnostics, and predictor selection
+
+In multiple time series regression, a target outcome at period $t$ is modeled as a linear combination of $p$ contemporaneous regressors plus a mean-zero disturbance $u_t$, with slope parameters estimated by minimizing the sum of squared residuals across all $T$ periods. Reliable inference and prediction intervals require residuals with zero mean, constant variance, and negligible serial correlation, while forecasting accuracy is judged by penalized or cross-validated criteria rather than raw $R^2$.
+
+### Exercise 1
+
+Add a chunk to `analysis.qmd` that summarizes `us_change` across all five macroeconomic series (`Consumption`, `Income`, `Production`, `Savings`, and `Unemployment`), reporting the number of quarters, mean, standard deviation, minimum, maximum, and correlation with `Consumption` for each variable. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-1
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that summarizes us_change across all five macroeconomic series (Consumption, Income, Production, Savings, and Unemployment), reporting the number of quarters, mean, standard deviation, minimum, maximum, and correlation with Consumption for each variable. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-1-answer
+#| echo: true
+us_change |>
+  as_tibble() |>
+  mutate(cons_ref = Consumption) |>
+  pivot_longer(
+    Consumption:Unemployment,
+    names_to = "variable",
+    values_to = "quarterly_change"
+  ) |>
+  summarize(
+    quarters = n(),
+    mean_val = mean(quarterly_change),
+    sd_val = sd(quarterly_change),
+    min_val = min(quarterly_change),
+    max_val = max(quarterly_change),
+    cor_with_cons = cor(quarterly_change, cons_ref),
+    .by = variable
+  )
+```
+
+###
+
+Across `198` quarters from `1970 Q1` through `2019 Q2`, quarterly `Consumption` growth averages `0.742` percentage points (`SD = 0.638`) and correlates positively with `Production` (`0.529`) and `Income` (`0.384`) but negatively with `Unemployment` (`-0.527`) and `Savings` (`-0.257`).
+
+### Exercise 2
+
+Replace the code in that chunk so that it fits a simple time series linear model of `Consumption` on `Income` in `us_change` and displays the tidy coefficient table with estimates, standard errors, $t$-statistics, and $p$-values. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits a simple time series linear model of Consumption on Income in us_change and displays the tidy coefficient table with estimates, standard errors, t-statistics, and p-values. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-2-answer
+#| echo: true
+us_change |>
+  model(simple = TSLM(Consumption ~ Income)) |>
+  tidy()
+```
+
+###
+
+Fitted via `TSLM()`, $\widehat{\text{Consumption}}_t = 0.545 + 0.272 \cdot \text{Income}_t$ predicts `0.545` percentage points of spending growth when disposable income is flat and an extra `0.272` percentage points (`SE = 0.0467`) per 1-point rise in `Income`.
+
+### Exercise 3
+
+Replace the code in that chunk so that it fits a multiple linear regression of `Consumption` on `Income`, `Production`, `Savings`, and `Unemployment` in `us_change` and prints the tidy coefficient table. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits a multiple linear regression of Consumption on Income, Production, Savings, and Unemployment in us_change and prints the tidy coefficient table. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-3-answer
+#| echo: true
+us_change |>
+  model(
+    multiple = TSLM(Consumption ~ Income + Production + Savings + Unemployment)
+  ) |>
+  tidy()
+```
+
+###
+
+Holding `Production` (`0.0472`), `Savings` (`-0.0529`), and `Unemployment` (`-0.175`) fixed nearly triples the marginal `Income` slope from `0.272` to `0.741` (`SE = 0.0401`, $t = 18.5$), because simple regression confounded income gains with concurrent jumps in household saving.
+
+### Exercise 4
+
+Replace the code in that chunk so that it fits both the `Income`-only model and the four-predictor model on `us_change`, then extracts `r_squared`, `adj_r_squared`, residual standard error `resid_sd` (square root of `sigma2`), `CV`, `AIC`, `AICc`, and `BIC` for side-by-side comparison. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits both the Income-only model and the four-predictor model on us_change, then extracts r_squared, adj_r_squared, residual standard error resid_sd (square root of sigma2), CV, AIC, AICc, and BIC for side-by-side comparison. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-4-answer
+#| echo: true
+us_change |>
+  model(
+    simple = TSLM(Consumption ~ Income),
+    multiple = TSLM(Consumption ~ Income + Production + Savings + Unemployment)
+  ) |>
+  glance() |>
+  mutate(resid_sd = sqrt(sigma2)) |>
+  select(.model, r_squared, adj_r_squared, resid_sd, CV, AIC, AICc, BIC)
+```
+
+###
+
+Adding `Production`, `Savings`, and `Unemployment` raises $R^2$ from `0.147` to `0.768`, halves the residual standard error $\hat{\sigma}_e$ from `0.591` to `0.310` percentage points, cuts leave-one-out `CV` from `0.356` to `0.104`, and lowers `AICc` by `252` points (`-204` to `-456`).
+
+### Exercise 5
+
+Replace the code in that chunk so that it augments `us_change` with fitted values and residuals from the four-predictor regression, verifying the mean residual, correlations of `.resid` with `.fitted` and `Income`, and the Ljung-Box portmanteau statistic and $p$-value up to lag `10`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it augments us_change with fitted values and residuals from the four-predictor regression, verifying the mean residual, correlations of .resid with .fitted and Income, and the Ljung-Box portmanteau statistic and p-value up to lag 10. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-5-answer
+#| echo: true
+aug_cons <- us_change |>
+  model(
+    multiple = TSLM(Consumption ~ Income + Production + Savings + Unemployment)
+  ) |>
+  augment()
+
+aug_cons |>
+  as_tibble() |>
+  left_join(as_tibble(us_change) |> select(Quarter, Income), by = "Quarter") |>
+  summarize(
+    mean_resid = mean(.resid),
+    cor_fitted = cor(.resid, .fitted),
+    cor_income = cor(.resid, Income)
+  ) |>
+  bind_cols(
+    aug_cons |>
+      features(.innov, ljung_box, lag = 10) |>
+      select(lb_stat, lb_pvalue)
+  )
+```
+
+###
+
+Ordinary least squares forces the residuals to average zero (`-6.88e-19`) and correlate at zero with `.fitted` and every included regressor, while the lag-10 Ljung-Box statistic (`18.9`, $p = 0.0420$) detects modest serial correlation that leaves point forecasts unbiased.
+
+### Exercise 6
+
+Test how non-stationary trends create a *spurious regression* by joining `aus_airpassengers` filtered to `Year <= 2011` with `guinea_rice` by `Year`. Replace the code in that chunk so that it regresses Australian air `Passengers` on Guinean rice `Production` and reports `r_squared`, the `Production` $t$-statistic, the lag-1 residual autocorrelation, and the lag-10 Ljung-Box $p$-value. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-6
+#| echo: false
+learnr2::question(
+  "Test how non-stationary trends create a spurious regression by joining aus_airpassengers filtered to Year <= 2011 with guinea_rice by Year. Replace the code in that chunk so that it regresses Australian air Passengers on Guinean rice Production and reports r_squared, the Production t-statistic, the lag-1 residual autocorrelation, and the lag-10 Ljung-Box p-value. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-6-answer
+#| echo: true
+fit_spurious <- aus_airpassengers |>
+  filter(Year <= 2011) |>
+  left_join(guinea_rice, by = "Year") |>
+  model(spurious = TSLM(Passengers ~ Production))
+
+tibble(
+  r_squared = glance(fit_spurious)$r_squared,
+  t_stat = tidy(fit_spurious) |> filter(term == "Production") |> pull(statistic),
+  lag1_acf = augment(fit_spurious) |> ACF(.innov, lag_max = 1) |> pull(acf),
+  lb_pvalue = augment(fit_spurious) |>
+    features(.innov, ljung_box, lag = 10) |>
+    pull(lb_pvalue)
+)
+```
+
+###
+
+Although Australian air travel and Guinean rice harvests have zero causal connection, shared upward trends produce $R^2 = 0.958$ and $t = 30.1$, exposed as spurious by severe lag-1 residual autocorrelation (`0.630`, Ljung-Box $p = 0.00150$).
+
+### Exercise 7
+
+Return to `us_change` and perform all-subsets selection across every combination of the four candidate predictors (`16` models from all four predictors down to an intercept-only model). Replace the code in that chunk so that it fits all `16` regressions and ranks them from lowest (best) to highest `AICc`, showing `.model`, `adj_r_squared`, `CV`, `AIC`, `AICc`, and `BIC`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-7
+#| echo: false
+learnr2::question(
+  "Return to us_change and perform all-subsets selection across every combination of the four candidate predictors (16 models from all four predictors down to an intercept-only model). Replace the code in that chunk so that it fits all 16 regressions and ranks them from lowest (best) to highest AICc, showing .model, adj_r_squared, CV, AIC, AICc, and BIC. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-7-answer
+#| echo: true
+us_change |>
+  model(
+    inc_prod_sav_unemp = TSLM(Consumption ~ Income + Production + Savings + Unemployment),
+    inc_prod_sav       = TSLM(Consumption ~ Income + Production + Savings),
+    inc_sav_unemp      = TSLM(Consumption ~ Income + Savings + Unemployment),
+    inc_prod_unemp     = TSLM(Consumption ~ Income + Production + Unemployment),
+    prod_sav_unemp     = TSLM(Consumption ~ Production + Savings + Unemployment),
+    inc_sav            = TSLM(Consumption ~ Income + Savings),
+    inc_prod           = TSLM(Consumption ~ Income + Production),
+    inc_unemp          = TSLM(Consumption ~ Income + Unemployment),
+    prod_sav           = TSLM(Consumption ~ Production + Savings),
+    prod_unemp         = TSLM(Consumption ~ Production + Unemployment),
+    sav_unemp          = TSLM(Consumption ~ Savings + Unemployment),
+    inc                = TSLM(Consumption ~ Income),
+    prod               = TSLM(Consumption ~ Production),
+    sav                = TSLM(Consumption ~ Savings),
+    unemp              = TSLM(Consumption ~ Unemployment),
+    intercept_only     = TSLM(Consumption ~ 1)
+  ) |>
+  glance() |>
+  select(.model, adj_r_squared, CV, AIC, AICc, BIC) |>
+  arrange(AICc) |>
+  print(n = 16)
+```
+
+###
+
+All four top-ranked models include both `Income` and `Savings` (`AICc` from `-456` to `-436` versus `-262` or worse without `Savings`), while the top three models sit within `2` `AICc` points (`-456`, `-455`, `-454`) and share nearly identical `CV` (`0.104`–`0.105`).
+
+### Exercise 8
+
+Check why dropping either `Production` or `Unemployment` barely changes forecast accuracy in `us_change`. Replace the code in that chunk so that it computes the correlation between `Production` and `Unemployment` and compares their slope estimates, standard errors, and $p$-values across three regressions that control for `Income` and `Savings`: one with both cyclical indicators, one with `Production` only, and one with `Unemployment` only. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-8
+#| echo: false
+learnr2::question(
+  "Check why dropping either Production or Unemployment barely changes forecast accuracy in us_change. Replace the code in that chunk so that it computes the correlation between Production and Unemployment and compares their slope estimates, standard errors, and p-values across three regressions that control for Income and Savings: one with both cyclical indicators, one with Production only, and one with Unemployment only. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-8-answer
+#| echo: true
+us_change |>
+  model(
+    both       = TSLM(Consumption ~ Income + Savings + Production + Unemployment),
+    prod_only  = TSLM(Consumption ~ Income + Savings + Production),
+    unemp_only = TSLM(Consumption ~ Income + Savings + Unemployment)
+  ) |>
+  tidy() |>
+  filter(term %in% c("Production", "Unemployment")) |>
+  mutate(cor_prod_unemp = cor(us_change$Production, us_change$Unemployment))
+```
+
+###
+
+Because `Production` and `Unemployment` correlate strongly ($r = -0.768$), entering both inflates their standard errors by roughly 40% (`0.0164` to `0.0231` and `0.0678` to `0.0955`) and pushes `Unemployment`'s $p$-value to `0.0689`, illustrating why pruning variables by $p > 0.05$ misleads when predictors are collinear.
+
+### Exercise 9
+
+Replace the code in that chunk so that it plots quarterly `Consumption` alongside `.fitted` predictions from the four-predictor `us_change` regression over time from `1970 Q1` to `2019 Q2`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots quarterly Consumption alongside .fitted predictions from the four-predictor us_change regression over time from 1970 Q1 to 2019 Q2. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-9-answer
+#| echo: true
+#| fig-alt: "Two overlaid quarterly time series lines from 1970 Q1 to 2019 Q2 comparing observed and fitted percentage changes in US personal consumption. The fitted trajectory closely tracks major recessions including the sharp -2.3% contraction in 1980 Q2 and the 2008-2009 downturn."
+us_change |>
+  model(
+    multiple = TSLM(Consumption ~ Income + Production + Savings + Unemployment)
+  ) |>
+  augment() |>
+  pivot_longer(c(Consumption, .fitted), names_to = "series", values_to = "pct_change") |>
+  ggplot(aes(x = Quarter, y = pct_change, color = series)) +
+  geom_line()
+```
+
+###
+
+The fitted path tracks nearly every expansion and recession trough across five decades, including the sharp `-2.28%` drop during the `1980 Q2` credit controls and the sustained contraction in `2008`–`2009`.
+
+### Exercise 10
+
+Replace the code in that chunk so that it plots the residuals `.resid` from the four-predictor `us_change` model against each of the four predictors (`Income`, `Production`, `Savings`, and `Unemployment`) in free-x facets with a dashed horizontal reference line at `0`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots the residuals .resid from the four-predictor us_change model against each of the four predictors (Income, Production, Savings, and Unemployment) in free-x facets with a dashed horizontal reference line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-10-answer
+#| echo: true
+#| fig-alt: "Four-panel faceted scatterplot of regression residuals on the y-axis against Income, Production, Savings, and Unemployment on the x-axes with dashed zero lines. Points form symmetric clouds between roughly -0.9 and +1.2 around zero with no curvature or funneling."
+us_change |>
+  left_join(
+    us_change |>
+      model(TSLM(Consumption ~ Income + Production + Savings + Unemployment)) |>
+      residuals(),
+    by = "Quarter"
+  ) |>
+  as_tibble() |>
+  pivot_longer(
+    Income:Unemployment,
+    names_to = "predictor",
+    values_to = "predictor_value"
+  ) |>
+  ggplot(aes(x = predictor_value, y = .resid)) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_point(alpha = 0.7) +
+  facet_wrap(~ predictor, scales = "free_x")
+```
+
+###
+
+Residuals scatter between `-0.906` and `1.15` around zero without U-shaped curvature or fan-shaped spread across any of the four regressors, supporting the linear additive specification.
+
+### Exercise 11
+
+Create a publication-quality scatterplot of observed `Consumption` growth (x-axis) against `.fitted` predictions (y-axis) from the four-predictor `us_change` model. Add a dashed 45-degree line of equality, format both axes with percentage-point suffixes (`"%"`), use a minimal theme, and include a clear title, a subtitle citing $R^2 = 0.768$ and $\hat{\sigma}_e = 0.310$ percentage points, and a source caption naming `fpp3::us_change` (`1970 Q1`–`2019 Q2`, `198` quarters). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-11
+#| echo: false
+learnr2::question(
+  "Create a publication-quality scatterplot of observed Consumption growth (x-axis) against .fitted predictions (y-axis) from the four-predictor us_change model. Add a dashed 45-degree line of equality, format both axes with percentage-point suffixes (\"%\"), use a minimal theme, and include a clear title, a subtitle citing R^2 = 0.768 and residual SD = 0.310 percentage points, and a source caption naming fpp3::us_change (1970 Q1–2019 Q2, 198 quarters). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of observed versus fitted quarterly US real personal consumption percentage changes for 198 quarters from 1970 Q1 to 2019 Q2, overlaid with a dashed 45-degree identity line. Points cluster tightly along the diagonal from -2.3% to +2.3%, reflecting R^2 = 0.768 and a residual standard error of 0.310 percentage points."
+us_change |>
+  model(
+    multiple = TSLM(Consumption ~ Income + Production + Savings + Unemployment)
+  ) |>
+  augment() |>
+  ggplot(aes(x = Consumption, y = .fitted)) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "grey40") +
+  geom_point(alpha = 0.75, color = "#0072B2") +
+  scale_x_continuous(labels = label_number(suffix = "%")) +
+  scale_y_continuous(labels = label_number(suffix = "%")) +
+  theme_minimal() +
+  labs(
+    title = "Observed vs. Fitted Quarterly US Real Consumption Growth",
+    subtitle = "Four macroeconomic predictors explain 76.8% of quarterly variance (residual SD = 0.310 percentage points)",
+    x = "Observed Quarterly Change",
+    y = "Fitted Quarterly Change",
+    caption = "Source: US Federal Reserve Economic Data, 1970 Q1–2019 Q2, fpp3::us_change (n = 198 quarters)"
+  )
+```
+
+###
+
+The correlation between observed and fitted consumption changes is $r = 0.876$, whose square reproduces $R^2 = 0.768$.
+
+### Exercise 12
+
+Commit and push your updated `analysis.qmd` to GitHub with a descriptive commit message such as:
+
+```default
+Complete US consumption regression and subset selection
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: multiple-regression-diagnostics-and-predictor-selection-12
+#| echo: false
+learnr2::question(
+  "Commit and push your updated analysis.qmd to GitHub with a descriptive commit message such as: Complete US consumption regression and subset selection. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+a4c8e12 Complete US consumption regression and subset selection
+7b19d03 Initial commit with .gitignore and analysis.qmd
+```
+
+###
+
+Evaluating all `16` subsets confirmed that `AICc` and `CV` guard against overfitting while retaining predictors with genuine joint forecasting value even when pairwise collinearity inflates individual $p$-values.
+
+## Trend, seasonality, scenarios, and nonlinear knots
+
+Calendar predictors—linear trends, seasonal dummy indicators, holiday spikes, and trigonometric Fourier pairs—are deterministic functions of time whose future values are known without error. When external economic predictors are unknown in advance, forecasters evaluate explicit policy scenarios, while log transformations and piecewise linear splines capture multiplicative seasonality and structural slope breaks.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that filters `aus_production` to `1992` onward, fits a time series linear model of quarterly `Beer` output on a linear time trend plus seasonal dummy variables, and prints the tidy coefficient table. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that filters aus_production to 1992 onward, fits a time series linear model of quarterly Beer output on a linear time trend plus seasonal dummy variables, and prints the tidy coefficient table. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-1-answer
+#| echo: true
+aus_production |>
+  filter(year(Quarter) >= 1992) |>
+  model(dummies = TSLM(Beer ~ trend() + season())) |>
+  tidy()
+```
+
+###
+
+To avoid the *dummy variable trap*, `season()` creates three indicators relative to Quarter 1: Australian beer output trends downward by `-0.340` megalitres per quarter (`SE = 0.0666`) and averages `-34.7` megalitres lower in Q2, `-17.8` lower in Q3, and `+72.8` megalitres higher in Q4 (southern summer).
+
+### Exercise 2
+
+Compare seasonal dummy variables against harmonic Fourier terms on post-`1992` Australian `Beer` production. Replace the code in that chunk so that it fits three models—seasonal dummies, `2` Fourier pairs ($K = 2$), and `1` Fourier pair ($K = 1$)—each with a linear trend, reporting `r_squared`, `adj_r_squared`, `CV`, `AICc`, and the maximum absolute fitted-value discrepancy relative to the seasonal-dummy model. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-2
+#| echo: false
+learnr2::question(
+  "Compare seasonal dummy variables against harmonic Fourier terms on post-1992 Australian Beer production. Replace the code in that chunk so that it fits three models—seasonal dummies, 2 Fourier pairs (K = 2), and 1 Fourier pair (K = 1)—each with a linear trend, reporting r_squared, adj_r_squared, CV, AICc, and the maximum absolute fitted-value discrepancy relative to the seasonal-dummy model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-2-answer
+#| echo: true
+fit_beer_harm <- aus_production |>
+  filter(year(Quarter) >= 1992) |>
+  model(
+    dummies    = TSLM(Beer ~ trend() + season()),
+    fourier_k2 = TSLM(Beer ~ trend() + fourier(K = 2)),
+    fourier_k1 = TSLM(Beer ~ trend() + fourier(K = 1))
+  )
+
+fitted_wide <- fitted(fit_beer_harm) |>
+  as_tibble() |>
+  pivot_wider(names_from = .model, values_from = .fitted)
+
+glance(fit_beer_harm) |>
+  select(.model, r_squared, adj_r_squared, CV, AICc) |>
+  mutate(
+    max_abs_diff = c(
+      0,
+      max(abs(fitted_wide$fourier_k2 - fitted_wide$dummies)),
+      max(abs(fitted_wide$fourier_k1 - fitted_wide$dummies))
+    )
+  )
+```
+
+###
+
+At the maximum harmonic order $K = m / 2 = 2$ for quarterly data, `fourier(K = 2)` spans the exact same subspace as three seasonal dummies (`AICc = 379`, max difference `5.68e-14`), whereas a single sine-cosine wave (`K = 1`) misses sharp Q4 summer spikes by up to `14.9` megalitres (`AICc = 441`).
+
+### Exercise 3
+
+Harmonic regression shines when the seasonal period $m$ is long, such as weekly US motor gasoline supplies in `us_gasoline` ($m \approx 52.18$). Replace the code in that chunk so that it filters `us_gasoline` to `year <= 2004`, fits linear-trend harmonic regressions of `Barrels` with `K` equal to `1`, `2`, `4`, `6`, `8`, `10`, and `12` Fourier pairs, and ranks them by `AICc` alongside `adj_r_squared`, `CV`, and `BIC`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-3
+#| echo: false
+learnr2::question(
+  "Harmonic regression shines when the seasonal period m is long, such as weekly US motor gasoline supplies in us_gasoline (m approximately 52.18). Replace the code in that chunk so that it filters us_gasoline to year <= 2004, fits linear-trend harmonic regressions of Barrels with K equal to 1, 2, 4, 6, 8, 10, and 12 Fourier pairs, and ranks them by AICc alongside adj_r_squared, CV, and BIC. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-3-answer
+#| echo: true
+us_gasoline |>
+  filter(year(Week) <= 2004) |>
+  model(
+    k1  = TSLM(Barrels ~ trend() + fourier(K = 1)),
+    k2  = TSLM(Barrels ~ trend() + fourier(K = 2)),
+    k4  = TSLM(Barrels ~ trend() + fourier(K = 4)),
+    k6  = TSLM(Barrels ~ trend() + fourier(K = 6)),
+    k8  = TSLM(Barrels ~ trend() + fourier(K = 8)),
+    k10 = TSLM(Barrels ~ trend() + fourier(K = 10)),
+    k12 = TSLM(Barrels ~ trend() + fourier(K = 12))
+  ) |>
+  glance() |>
+  select(.model, adj_r_squared, CV, AICc, BIC) |>
+  arrange(AICc)
+```
+
+###
+
+`AICc` peaks at `K = 8` (`AICc = -1885`, `CV = 0.0743`, `adj_r_squared = 0.845`) using `16` smooth sine-cosine terms instead of `51` weekly indicators, while `BIC`'s steeper parameter penalty selects `K = 6` (`BIC = -1815`).
+
+### Exercise 4
+
+Generate `8`-quarter *ex-ante* forecasts (`2010 Q3` through `2012 Q2`) for post-`1992` Australian `Beer` output from the trend-plus-seasonal-dummy regression. Replace the code in that chunk so that it unpacks and prints each forecast quarter's point prediction `.mean` along with its `80%` and `95%` prediction interval bounds. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-4
+#| echo: false
+learnr2::question(
+  "Generate 8-quarter ex-ante forecasts (2010 Q3 through 2012 Q2) for post-1992 Australian Beer output from the trend-plus-seasonal-dummy regression. Replace the code in that chunk so that it unpacks and prints each forecast quarter's point prediction .mean along with its 80% and 95% prediction interval bounds. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-4-answer
+#| echo: true
+aus_production |>
+  filter(year(Quarter) >= 1992) |>
+  model(dummies = TSLM(Beer ~ trend() + season())) |>
+  forecast(h = 8) |>
+  hilo(level = c(80, 95)) |>
+  unpack_hilo(c(`80%`, `95%`)) |>
+  as_tibble() |>
+  select(Quarter, .mean, `80%_lower`, `80%_upper`, `95%_lower`, `95%_upper`)
+```
+
+###
+
+Because calendar quarter and time index are deterministic, *ex-ante* and *ex-post* forecasts coincide here, projecting `489` megalitres (`95%` interval `[464, 514]`) in `2010 Q4` and `381` megalitres (`[355, 406]`) in `2011 Q2`.
+
+### Exercise 5
+
+Fit the parsimonious three-predictor `us_change` regression (`Consumption` on `Income`, `Savings`, and `Unemployment`) and produce `4`-quarter scenario forecasts (`2019 Q3`–`2020 Q2`) under two named policy paths: `"Steady growth"` (`Income = 1`, `Savings = 0.5`, `Unemployment = 0`) and `"Contraction"` (`Income = -1`, `Savings = -0.5`, `Unemployment = 0`). Replace the code in that chunk so that it prints `Scenario`, `Quarter`, `.mean`, and the unpacked `95%` prediction interval bounds. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-5
+#| echo: false
+learnr2::question(
+  "Fit the parsimonious three-predictor us_change regression (Consumption on Income, Savings, and Unemployment) and produce 4-quarter scenario forecasts (2019 Q3–2020 Q2) under two named policy paths: \"Steady growth\" (Income = 1, Savings = 0.5, Unemployment = 0) and \"Contraction\" (Income = -1, Savings = -0.5, Unemployment = 0). Replace the code in that chunk so that it prints Scenario, Quarter, .mean, and the unpacked 95% prediction interval bounds. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-5-answer
+#| echo: true
+fit_cons_scen <- us_change |>
+  model(reg = TSLM(Consumption ~ Income + Savings + Unemployment))
+
+scen_future <- scenarios(
+  `Steady growth` = new_data(us_change, 4) |>
+    mutate(Income = 1, Savings = 0.5, Unemployment = 0),
+  Contraction = new_data(us_change, 4) |>
+    mutate(Income = -1, Savings = -0.5, Unemployment = 0),
+  names_to = "Scenario"
+)
+
+forecast(fit_cons_scen, new_data = scen_future) |>
+  hilo(level = 95) |>
+  unpack_hilo(`95%`) |>
+  as_tibble() |>
+  select(Scenario, Quarter, .mean, `95%_lower`, `95%_upper`)
+```
+
+###
+
+`"Steady growth"` forecasts `+0.996%` quarterly spending growth (`95%` interval `[0.381%, 1.61%]`) while `"Contraction"` forecasts `-0.464%` (`[-1.09%, 0.164%]`), with both intervals conditional on the assumed predictor paths being exact.
+
+### Exercise 6
+
+Demonstrate how predictor distance from the historical mean $(x - \bar{x})^2$ widens regression prediction intervals. Replace the code in that chunk so that it fits the simple `Consumption` on `Income` model in `us_change` and compares `1`-step-ahead point forecasts, `80%` and `95%` bounds, and `95%` interval widths `width_95` under `"Historical mean"` (`Income` equal to the sample mean of `us_change$Income`) versus `"Extreme shock"` (`Income = 12`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-6
+#| echo: false
+learnr2::question(
+  "Demonstrate how predictor distance from the historical mean (x - xbar)^2 widens regression prediction intervals. Replace the code in that chunk so that it fits the simple Consumption on Income model in us_change and compares 1-step-ahead point forecasts, 80% and 95% bounds, and 95% interval widths width_95 under \"Historical mean\" (Income equal to the sample mean of us_change$Income) versus \"Extreme shock\" (Income = 12). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-6-answer
+#| echo: true
+fit_inc <- us_change |>
+  model(simple = TSLM(Consumption ~ Income))
+
+forecast(
+  fit_inc,
+  new_data = scenarios(
+    `Historical mean` = new_data(us_change, 1) |>
+      mutate(Income = mean(us_change$Income)),
+    `Extreme shock` = new_data(us_change, 1) |>
+      mutate(Income = 12),
+    names_to = "Scenario"
+  )
+) |>
+  hilo(level = c(80, 95)) |>
+  unpack_hilo(c(`80%`, `95%`)) |>
+  as_tibble() |>
+  mutate(width_95 = `95%_upper` - `95%_lower`) |>
+  select(Scenario, Income, .mean, `80%_lower`, `80%_upper`, `95%_lower`, `95%_upper`, width_95)
+```
+
+###
+
+At $\bar{x} = 0.728\%$, the `95%` prediction interval spans `2.32` percentage points (`[-0.418, 1.90]`), whereas extrapolating to `Income = 12%` magnifies slope-estimation uncertainty and widens the `95%` band by 34% to `3.11` percentage points (`[2.25, 5.36]`).
+
+### Exercise 7
+
+Model multiplicative seasonality and a recurring event spike using `souvenirs` (monthly sales from `1987`–`1993` at a Queensland beach shop where an annual March surfing festival started in `1988`). Replace the code in that chunk so that it creates a `festival` indicator for March months from `1988` onward, fits a linear regression of natural log `Sales` on linear trend, monthly seasonal dummies, and `festival`, and displays the key terms (`(Intercept)`, trend, December dummy, and `festival`) alongside their exact percentage sales effects $(\exp(\hat{\beta}) - 1) \times 100$. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-7
+#| echo: false
+learnr2::question(
+  "Model multiplicative seasonality and a recurring event spike using souvenirs (monthly sales from 1987–1993 at a Queensland beach shop where an annual March surfing festival started in 1988). Replace the code in that chunk so that it creates a festival indicator for March months from 1988 onward, fits a linear regression of natural log Sales on linear trend, monthly seasonal dummies, and festival, and displays the key terms ((Intercept), trend, December dummy, and festival) alongside their exact percentage sales effects (exp(beta_hat) - 1) * 100. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-7-answer
+#| echo: true
+souvenirs |>
+  mutate(festival = month(Month) == 3 & year(Month) >= 1988) |>
+  model(log_reg = TSLM(log(Sales) ~ trend() + season() + festival)) |>
+  tidy() |>
+  filter(term %in% c("(Intercept)", "trend()", "season()year12", "festivalTRUE")) |>
+  mutate(pct_effect = (exp(estimate) - 1) * 100)
+```
+
+###
+
+Logging `Sales` stabilizes growing seasonal swings ($R^2 = 0.957$) and estimates `+2.23%` baseline monthly compounding (`trend() = 0.0220`), a `+612%` Christmas surge in December relative to January (`1.96`), and a `+65.1%` boost (`0.502`, $p = 0.0129$) from the March surfing festival.
+
+### Exercise 8
+
+Compare linear, exponential (log-linear), and piecewise linear spline trends on `boston_marathon` filtered to `"Men's open division"` from `1924` onward (when the race standardized to `26.2` miles), converting `Time` to numeric `Minutes`. Replace the code in that chunk so that it fits `linear`, `exponential` (log `Minutes` on linear trend), and `piecewise` (linear trend with knots at `1950` and `1980`), then joins each model's training `RMSE`, `MAE`, and `MAPE` with its `10`-year-ahead (`2029`) point forecast `.mean`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-8
+#| echo: false
+learnr2::question(
+  "Compare linear, exponential (log-linear), and piecewise linear spline trends on boston_marathon filtered to \"Men's open division\" from 1924 onward (when the race standardized to 26.2 miles), converting Time to numeric Minutes. Replace the code in that chunk so that it fits linear, exponential (log Minutes on linear trend), and piecewise (linear trend with knots at 1950 and 1980), then joins each model's training RMSE, MAE, and MAPE with its 10-year-ahead (2029) point forecast .mean. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-8-answer
+#| echo: true
+fit_boston <- boston_marathon |>
+  filter(Year >= 1924, Event == "Men's open division") |>
+  mutate(Minutes = as.numeric(Time) / 60) |>
+  model(
+    linear      = TSLM(Minutes ~ trend()),
+    exponential = TSLM(log(Minutes) ~ trend()),
+    piecewise   = TSLM(Minutes ~ trend(knots = c(1950, 1980)))
+  )
+
+accuracy(fit_boston) |>
+  select(.model, RMSE, MAE, MAPE) |>
+  left_join(
+    forecast(fit_boston, h = 10) |>
+      as_tibble() |>
+      filter(Year == max(Year)) |>
+      select(.model, forecast_2029 = .mean),
+    by = ".model"
+  )
+```
+
+###
+
+Allowing slope bends at `1950` and `1980` cuts training `RMSE` from `4.55` (`linear`) and `4.42` (`exponential`) down to `3.42` minutes (`MAPE = 1.76%`) and projects `129` minutes in `2029` rather than unrealistic steady drops toward `120`–`121` minutes.
+
+### Exercise 9
+
+Replace the code in that chunk so that it plots post-`1992` Australian `Beer` production together with the `8`-quarter forecasts and `80%` / `95%` prediction interval ribbons from the trend-plus-seasonal-dummy regression. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots post-1992 Australian Beer production together with the 8-quarter forecasts and 80% / 95% prediction interval ribbons from the trend-plus-seasonal-dummy regression. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-9-answer
+#| echo: true
+#| fig-alt: "Quarterly time plot of Australian beer production in megalitres from 1992 Q1 to 2010 Q2 followed by 8-quarter regression forecasts through 2012 Q2 with shaded 80% and 95% prediction intervals. Forecasts preserve the gentle downward drift and recurring Q4 peaks near 488 megalitres and Q2 troughs near 380 megalitres."
+recent_beer <- aus_production |>
+  filter(year(Quarter) >= 1992)
+
+recent_beer |>
+  model(dummies = TSLM(Beer ~ trend() + season())) |>
+  forecast(h = 8) |>
+  autoplot(recent_beer)
+```
+
+###
+
+Deterministic `trend()` and `season()` terms carry both the `-0.340` megalitre-per-quarter drift and the `107`-megalitre Q2-to-Q4 seasonal swing cleanly into `2010 Q3`–`2012 Q2`.
+
+### Exercise 10
+
+Replace the code in that chunk so that it plots `us_change` historical `Consumption` from `2005 Q1` onward alongside the `4`-quarter `"Steady growth"` and `"Contraction"` scenario forecasts (fitted on the full `1970 Q1`–`2019 Q2` sample with `Income`, `Savings`, and `Unemployment`) and their `80%` and `95%` prediction bands. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots us_change historical Consumption from 2005 Q1 onward alongside the 4-quarter \"Steady growth\" and \"Contraction\" scenario forecasts (fitted on the full 1970 Q1–2019 Q2 sample with Income, Savings, and Unemployment) and their 80% and 95% prediction bands. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-10-answer
+#| echo: true
+#| fig-alt: "Time plot of quarterly US consumption percentage changes from 2005 Q1 to 2019 Q2 followed by two diverging 4-quarter scenario forecast fans through 2020 Q2. The Steady growth path sits flat near +1.0% per quarter while the Contraction path sits near -0.46% per quarter, each surrounded by 80% and 95% prediction bands."
+fit_scen <- us_change |>
+  model(reg = TSLM(Consumption ~ Income + Savings + Unemployment))
+
+fc_scen <- forecast(
+  fit_scen,
+  new_data = scenarios(
+    `Steady growth` = new_data(us_change, 4) |>
+      mutate(Income = 1, Savings = 0.5, Unemployment = 0),
+    Contraction = new_data(us_change, 4) |>
+      mutate(Income = -1, Savings = -0.5, Unemployment = 0),
+    names_to = "Scenario"
+  )
+)
+
+us_change |>
+  filter(year(Quarter) >= 2005) |>
+  autoplot(Consumption) +
+  autolayer(fc_scen, alpha = 0.5)
+```
+
+###
+
+Separating the `+0.996%` expansion path from the `-0.464%` recession path shows policy makers the `1.46` percentage-point quarterly spending gap implied by opposite income and saving trajectories.
+
+### Exercise 11
+
+Create a publication-quality time series plot of `boston_marathon` men's open division winning times (`Minutes`) from `1924` to `2019`, overlaid with fitted curves and `10`-year `95%` prediction ribbons for `"Linear"`, `"Exponential"`, and `"Piecewise (1950 & 1980 Knots)"`. Use a minimal theme, human-readable axis and legend titles, a declarative title, a subtitle noting how the post-`1980` spline flattens near `129` minutes while constant-rate trends extrapolate toward `120` minutes, and a source caption citing `fpp3::boston_marathon` (`1924`–`2019`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-11
+#| echo: false
+learnr2::question(
+  "Create a publication-quality time series plot of boston_marathon men's open division winning times (Minutes) from 1924 to 2019, overlaid with fitted curves and 10-year 95% prediction ribbons for \"Linear\", \"Exponential\", and \"Piecewise (1950 & 1980 Knots)\". Use a minimal theme, human-readable axis and legend titles, a declarative title, a subtitle noting how the post-1980 spline flattens near 129 minutes while constant-rate trends extrapolate toward 120 minutes, and a source caption citing fpp3::boston_marathon (1924–2019). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-11-answer
+#| echo: true
+#| fig-alt: "Time plot of Men's open division Boston Marathon winning times in minutes from 1924 to 2019 overlaid with fitted trend lines and 10-year 95% forecast ribbons through 2029 for Linear, Exponential, and Piecewise (1950 & 1980 Knots) models. Winning times fell steeply from about 150 minutes in 1950 to 130 minutes by 1980 before leveling off, which the piecewise spline captures near 129 minutes while linear and exponential models continue plunging toward 120-121 minutes."
+boston_men <- boston_marathon |>
+  filter(Year >= 1924, Event == "Men's open division") |>
+  mutate(Minutes = as.numeric(Time) / 60)
+
+fit_trends <- boston_men |>
+  model(
+    Linear = TSLM(Minutes ~ trend()),
+    Exponential = TSLM(log(Minutes) ~ trend()),
+    `Piecewise (1950 & 1980 Knots)` = TSLM(Minutes ~ trend(knots = c(1950, 1980)))
+  )
+
+fc_trends <- forecast(fit_trends, h = 10)
+
+boston_men |>
+  autoplot(Minutes, color = "grey30") +
+  geom_line(
+    data = fitted(fit_trends),
+    aes(y = .fitted, color = .model),
+    linewidth = 0.8
+  ) +
+  autolayer(fc_trends, level = 95, alpha = 0.25) +
+  scale_y_continuous(labels = label_number(suffix = " min")) +
+  theme_minimal() +
+  labs(
+    title = "Boston Marathon Men's Open Winning Times and Trend Forecasts",
+    subtitle = "Piecewise knots at 1950 and 1980 capture the post-1980 plateau near 129 min, avoiding 120 min over-extrapolation",
+    x = "Race Year",
+    y = "Winning Time",
+    color = "Trend Specification",
+    fill = "Trend Specification",
+    caption = "Source: Boston Athletic Association, 1924–2019, fpp3::boston_marathon"
+  )
+```
+
+###
+
+In the piecewise spline, the slope steepens from `-0.321` to `-0.582` minutes per year between `1950` and `1980` and then rebounds by `+0.569` to `-0.013` minutes per year after `1980`, matching physiological limits far better than global linear or log-linear curves.
+
+### Exercise 12
+
+Commit and push your completed `analysis.qmd` to GitHub with a descriptive commit message such as:
+
+```default
+Add calendar, scenario, and piecewise trend forecasts
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: trend-seasonality-scenarios-and-nonlinear-knots-12
+#| echo: false
+learnr2::question(
+  "Commit and push your completed analysis.qmd to GitHub with a descriptive commit message such as: Add calendar, scenario, and piecewise trend forecasts. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+f91b3e4 Add calendar, scenario, and piecewise trend forecasts
+a4c8e12 Complete US consumption regression and subset selection
+7b19d03 Initial commit with .gitignore and analysis.qmd
+```
+
+###
+
+Combining deterministic calendar predictors, explicit policy scenarios, logarithmic variance stabilization, and piecewise linear splines equips time series regression to forecast across seasonal, cyclical, and structurally shifting series.
+
+## Summary
+
+This tutorial covered [Chapter 7: Time Series Regression Models](https://otexts.com/fpp3/regression.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You have learned how to estimate simple and multiple time series regressions by least squares, check residual autocorrelation and guard against spurious regressions, rank candidate predictor subsets by `AICc` and leave-one-out `CV`, generate deterministic calendar, Fourier harmonic, and policy-scenario forecasts, and model multiplicative seasonality and structural breaks with log transforms and piecewise linear knots.
+
+For deeper coverage of subset selection, cross-validation, and regression splines, read Chapters 6 and 7 of Gareth James, Daniela Witten, Trevor Hastie, and Robert Tibshirani's [*An Introduction to Statistical Learning*](https://www.statlearning.com/). To explore formula specials such as `trend()`, `season()`, and `fourier()` alongside scenario workflows in R, consult the **[fable](https://fable.tidyverts.org/)** package documentation.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/time-series-regression/blob/main/analysis.qmd`.
+
+###
+
+When regression residuals retain strong autocorrelation—as often happens in high-frequency or persistent macroeconomic series—Chapter 10 replaces white-noise disturbances with ARIMA error structures in dynamic regression models.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/time-series-regression/`.
+
+###
+
+Publishing both the reproducible Quarto report and explicit scenario assumptions lets decision-makers distinguish model error from uncertainty about future predictor paths.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "time-series-regression")
+```

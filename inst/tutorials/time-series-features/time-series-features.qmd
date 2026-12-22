@@ -1,0 +1,1086 @@
+---
+title: "Time Series Features"
+subtitle: "Numerical summaries, autocorrelation and STL decomposition metrics, spectral entropy, principal components, and anomalous series detection."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 4
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(fpp3)
+library(broom)
+library(GGally)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 4: Time Series Features](https://otexts.com/fpp3/features.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn how to summarize hundreds of series simultaneously with quantile, autocorrelation, and STL decomposition metrics, evaluate forecastability and stationarity diagnostics, and project multi-feature tables onto principal components to isolate unusual trajectories.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `time-series-features`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Time Series Features"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named time-series-features. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Time Series Features\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+A *time series feature* is any single numerical summary calculated from an observed sequence, turning an entire trajectory of observations into one row of comparable numbers. Once hundreds of series are compressed into a rectangular feature table, standard multivariate graphics and dimension-reduction methods reveal broad clusters and rare anomalies immediately.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[fpp3](https://cran.r-project.org/package=fpp3)**, **[broom](https://broom.tidymodels.org/)**, **[GGally](https://ggobi.github.io/ggally/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, fpp3, broom, GGally, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fpp3)
+library(broom)
+library(GGally)
+library(scales)
+```
+
+###
+
+Loading **fpp3** automatically attaches **[feasts](https://feasts.tidyverts.org/)**, **[tsibble](https://tsibble.tidyverts.org/)**, and **[tsibbledata](https://tsibbledata.tidyverts.org/)**, giving you direct access to feature extractors alongside the quarterly `tourism` dataset (`304` series across `80` quarters from 1998 Q1 to 2017 Q4) and monthly Medicare `PBS` prescription data (`336` series).
+
+## Summary, Autocorrelation, and STL Features
+
+Simple location and spread summaries capture overall scale, lagged correlations summarize serial persistence across raw and differenced values, and STL variance ratios measure trend intensity and seasonal regularity between `0` and `1`. We apply these three feature families across `tourism` and `PBS`.
+
+### Exercise 1
+
+Add a chunk to `analysis.qmd` that extracts four summary features—`mean`, `sd`, `min`, and `max`—for quarterly `Trips` (in thousands of overnight visits) across all 304 series in `tourism`, sorted from smallest `mean` to largest, and displays the first 6 rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-1
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that extracts four summary features—mean, sd, min, and max—for quarterly Trips (in thousands of overnight visits) across all 304 series in tourism, sorted from smallest mean to largest, and displays the first 6 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-1-answer
+#| echo: true
+tourism |>
+  features(Trips, list(mean = mean, sd = sd, min = min, max = max)) |>
+  arrange(mean) |>
+  head(6)
+```
+
+###
+
+Every series in the bottom six belongs to the `"Other"` travel purpose in remote or wine-country regions, led by `"Kangaroo Island"` in South Australia (`mean = 0.340` thousand trips per quarter, `sd = 0.847`, `min = 0`, `max = 3.97`) and `"MacDonnell"` in the Northern Territory (`mean = 0.449`).
+
+### Exercise 2
+
+Replace the code in that chunk so that it computes the five sample quantiles (`0%`, `25%`, `50%`, `75%`, and `100%`) of `Trips` for every series in `tourism`, adds the interquartile range `iqr` (`75%` minus `25%`), sorts from highest median (`50%`) to lowest, and displays the top 6 rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it computes the five sample quantiles (0%, 25%, 50%, 75%, and 100%) of Trips for every series in tourism, adds the interquartile range iqr (75% minus 25%), sorts from highest median (50%) to lowest, and displays the top 6 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-2-answer
+#| echo: true
+tourism |>
+  features(Trips, quantile) |>
+  mutate(iqr = `75%` - `25%`) |>
+  arrange(desc(`50%`)) |>
+  head(6)
+```
+
+###
+
+`"Sydney"` `"Visiting"` friends and relatives tops Australia with a median of `757` thousand quarterly trips (`25% = 685`, `75% = 814`, `iqr = 129`), ahead of `"Melbourne"` `"Visiting"` (`50% = 617`) and `"Sydney"` `"Business"` (`50% = 601`), while `"North Coast NSW"` `"Holiday"` shows the widest middle spread among the leaders (`iqr = 161`).
+
+### Exercise 3
+
+Any R function that accepts a numeric vector and returns a named numeric vector works as a custom feature extractor. Replace the code in that chunk so that it defines a helper returning sample `mean` and `sd` (ignoring missing values), applies it to monthly `Cost` across all 336 Medicare prescription series in `PBS`, and binds together the single highest-mean series and the lowest-`sd` series among series with positive variation (`sd > 0`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-3
+#| echo: false
+learnr2::question(
+  "Any R function that accepts a numeric vector and returns a named numeric vector works as a custom feature extractor. Replace the code in that chunk so that it defines a helper returning sample mean and sd (ignoring missing values), applies it to monthly Cost across all 336 Medicare prescription series in PBS, and binds together the single highest-mean series and the lowest-sd series among series with positive variation (sd > 0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-3-answer
+#| echo: true
+mean_sd <- function(x) {
+  c(mean = mean(x, na.rm = TRUE), sd = sd(x, na.rm = TRUE))
+}
+
+pbs_stats <- PBS |>
+  features(Cost, mean_sd)
+
+bind_rows(
+  pbs_stats |> slice_max(mean, n = 1),
+  pbs_stats |> filter(sd > 0) |> slice_min(sd, n = 1)
+)
+```
+
+###
+
+Concessional co-payment spending on lipid-modifying drugs (`ATC2 == "C10"`) averages \$24.85 million per month with a standard deviation of \$18.38 million as statin adoption surged, whereas general co-payment topical anti-inflammatory scripts (`ATC2 == "M02"`) average just \$0.378 with `sd = 1.09` (two all-zero series, `"R"` and `"S"`, have `sd = 0`).
+
+### Exercise 4
+
+Turn to autocorrelation features on `tourism`, which summarize serial correlation in the raw levels (`acf1`, `acf10`), first-differenced changes (`diff1_acf1`, `diff1_acf10`), twice-differenced changes (`diff2_acf1`, `diff2_acf10`), and the first seasonal lag (`season_acf1` at lag 4 for quarterly series). Replace the code in that chunk so that it extracts the ACF feature suite for `Trips` in `tourism` and summarizes series count `n` alongside the medians of `acf1`, `acf10`, `diff1_acf1`, and `season_acf1` for each `Purpose`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-4
+#| echo: false
+learnr2::question(
+  "Turn to autocorrelation features on tourism, which summarize serial correlation in the raw levels (acf1, acf10), first-differenced changes (diff1_acf1, diff1_acf10), twice-differenced changes (diff2_acf1, diff2_acf10), and the first seasonal lag (season_acf1 at lag 4 for quarterly series). Replace the code in that chunk so that it extracts the ACF feature suite for Trips in tourism and summarizes series count n alongside the medians of acf1, acf10, diff1_acf1, and season_acf1 for each Purpose. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-4-answer
+#| echo: true
+tourism |>
+  features(Trips, feat_acf) |>
+  summarize(
+    n = n(),
+    med_acf1 = median(acf1),
+    med_acf10 = median(acf10),
+    med_diff1_acf1 = median(diff1_acf1),
+    med_season_acf1 = median(season_acf1),
+    .by = Purpose
+  )
+```
+
+###
+
+Across the 76 `"Holiday"` series, lag-1 autocorrelation is near zero (`med_acf1 = 0.0226`) because adjacent quarters alternate between peak and off-peak seasons, yet same-quarter year-over-year correlation (`med_season_acf1 = 0.452`) and cumulative ten-lag squared correlation (`med_acf10 = 0.745`) dwarf `"Business"` (`0.135` and `0.160`) and `"Other"` (`0.0791` and `0.115`). First-differencing induces negative lag-1 autocorrelation (`-0.303` to `-0.489`) across all four purposes because noise reversals bounce back one quarter later.
+
+### Exercise 5
+
+An additive STL decomposition writes each observation as trend plus seasonality plus remainder, defining trend strength via $F_T = \max(0, 1 - s_R^2 / s_{T+R}^2)$ and seasonal strength via $F_S = \max(0, 1 - s_R^2 / s_{S+R}^2)$ from sample variances. Replace the code in that chunk so that it filters `tourism` to `"Snowy Mountains"` `"Holiday"` trips and `"Melbourne"` `"Business"` trips, fits a default STL model to compute `manual_trend` and `manual_season` from component variances, and joins those values to `trend_strength` and `seasonal_strength_year` from **feasts**'s STL feature extractor to verify they match. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-5
+#| echo: false
+learnr2::question(
+  "An additive STL decomposition splits y_t = T_t + S_t + R_t, defining trend strength from the variance ratio of remainder to seasonally adjusted values and seasonal strength from the variance ratio of remainder to detrended values. Replace the code in that chunk so that it filters tourism to \"Snowy Mountains\" \"Holiday\" trips and \"Melbourne\" \"Business\" trips, fits a default STL model to compute manual_trend and manual_season from component variances, and joins those values to trend_strength and seasonal_strength_year from feasts's STL feature extractor to verify they match. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-5-answer
+#| echo: true
+two_series <- tourism |>
+  filter(
+    (Region == "Snowy Mountains" & Purpose == "Holiday") |
+      (Region == "Melbourne" & Purpose == "Business")
+  )
+
+manual_stl <- two_series |>
+  model(stl = STL(Trips)) |>
+  components() |>
+  as_tibble() |>
+  summarize(
+    manual_trend = pmax(0, 1 - var(remainder) / var(season_adjust)),
+    manual_season = pmax(0, 1 - var(remainder) / var(Trips - trend)),
+    .by = c(Region, State, Purpose)
+  )
+
+two_series |>
+  features(Trips, feat_stl) |>
+  select(Region, State, Purpose, trend_strength, seasonal_strength_year) |>
+  left_join(manual_stl, by = c("Region", "State", "Purpose"))
+```
+
+###
+
+Both variance-ratio formulas match **feasts** to full precision: `"Melbourne"` `"Business"` exhibits stronger trend (`0.782` vs `0.595`) and moderate seasonality (`0.559`), whereas alpine `"Snowy Mountains"` `"Holiday"` travel reaches near-unit seasonal strength (`0.967`) because winter ski swings overwhelm remainder noise.
+
+### Exercise 6
+
+Replace the code in that chunk so that it saves the STL feature table for `Trips` across all 304 series in `tourism` as `tourism_stl` and displays the top 6 series sorted from highest `seasonal_strength_year` to lowest, selecting the three key columns (`Region`, `State`, `Purpose`) followed by `seasonal_strength_year`, `trend_strength`, `seasonal_peak_year`, and `seasonal_trough_year`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it saves the STL feature table for Trips across all 304 series in tourism as tourism_stl and displays the top 6 series sorted from highest seasonal_strength_year to lowest, selecting the three key columns (Region, State, Purpose) followed by seasonal_strength_year, trend_strength, seasonal_peak_year, and seasonal_trough_year. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-6-answer
+#| echo: true
+tourism_stl <- tourism |>
+  features(Trips, feat_stl)
+
+tourism_stl |>
+  arrange(desc(seasonal_strength_year)) |>
+  select(
+    Region, State, Purpose,
+    seasonal_strength_year, trend_strength,
+    seasonal_peak_year, seasonal_trough_year
+  ) |>
+  head(6)
+```
+
+###
+
+All six of Australia's most seasonal series are `"Holiday"` destinations with `seasonal_strength_year` above `0.90`: `"Snowy Mountains"` (`0.967`) peaks in Quarter `3` (Southern Hemisphere winter skiing), whereas coastal summer retreats `"Great Ocean Road"` (`0.956`), `"South Coast"` (`0.952`), `"Peninsula"` (`0.928`), `"Phillip Island"` (`0.907`), and `"Central Coast"` (`0.903`) all peak in Quarter `1` and bottom out in Quarter `3`.
+
+### Exercise 7
+
+Notice that `seasonal_peak_year` encodes Quarter 4 as `0` (remainder modulo 4) and Quarters 1–3 as `1`, `2`, and `3`. Keep `tourism_stl` defined at the top of that chunk and replace the pipeline below it so that it maps `seasonal_peak_year` to `"Q1"` through `"Q4"`, counts series by `Purpose` and peak quarter, and reshapes `"Q1"` through `"Q4"` across the columns. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-7
+#| echo: false
+learnr2::question(
+  "Notice that seasonal_peak_year encodes Quarter 4 as 0 (remainder modulo 4) and Quarters 1–3 as 1, 2, and 3. Keep tourism_stl defined at the top of that chunk and replace the pipeline below it so that it maps seasonal_peak_year to \"Q1\" through \"Q4\", counts series by Purpose and peak quarter, and reshapes \"Q1\" through \"Q4\" across the columns. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-7-answer
+#| echo: true
+tourism_stl |>
+  mutate(
+    peak_q = if_else(seasonal_peak_year == 0, 4, seasonal_peak_year),
+    peak_quarter = paste0("Q", peak_q)
+  ) |>
+  count(Purpose, peak_quarter) |>
+  pivot_wider(names_from = peak_quarter, values_from = n, values_fill = 0) |>
+  select(Purpose, Q1, Q2, Q3, Q4)
+```
+
+###
+
+Peak timing differs sharply by travel motive: `45` of `76` `"Business"` series (`59.2%`) peak in winter Quarter 3 and only `5` in summer Quarter 1, whereas `"Holiday"` destinations split mainly between summer beach travel in Quarter 1 (`37` series) and winter ski or northern dry-season escapes in Quarter 3 (`23` series), and `"Visiting"` family peaks in Quarter 4 (`31`) and Quarter 1 (`26`) around summer holidays.
+
+### Exercise 8
+
+Beyond variance ratios and peak timing, STL features include orthogonal polynomial trend coefficients (`linearity` and `curvature`) and leave-one-out remainder variance dispersion (`spikiness`). Keep `tourism_stl` at the top of that chunk and replace the pipeline below it so that it sorts `tourism_stl` from highest `linearity` to lowest and displays `Region`, `State`, `Purpose`, `trend_strength`, `linearity`, `curvature`, and `spikiness` for the top 5 series. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-8
+#| echo: false
+learnr2::question(
+  "Beyond variance ratios and peak timing, STL features include orthogonal polynomial trend coefficients (linearity and curvature) and leave-one-out remainder variance dispersion (spikiness). Keep tourism_stl at the top of that chunk and replace the pipeline below it so that it sorts tourism_stl from highest linearity to lowest and displays Region, State, Purpose, trend_strength, linearity, curvature, and spikiness for the top 5 series. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-8-answer
+#| echo: true
+tourism_stl |>
+  arrange(desc(linearity)) |>
+  select(Region, State, Purpose, trend_strength, linearity, curvature, spikiness) |>
+  head(5)
+```
+
+###
+
+`"Melbourne"` `"Holiday"` (`linearity = 793`, `trend_strength = 0.864`) and `"Brisbane"` `"Visiting"` (`linearity = 553`, `trend_strength = 0.783`) show the steepest sustained upward growth in raw trip volume, while `"Australia's North West"` `"Business"` pairs Australia's highest overall `trend_strength` (`0.934`) with strong positive `curvature` (`266`) and low remainder `spikiness` (`63.1`) from mining-boom expansion in the second half of the sample.
+
+### Exercise 9
+
+Keep `tourism_stl` at the top of that chunk and replace the pipeline below it so that it filters `tourism_stl` to the single series with the maximum `seasonal_strength_year`, joins that row back to `tourism`, and plots a line chart of quarterly `Trips` over `Quarter`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-9
+#| echo: false
+learnr2::question(
+  "Keep tourism_stl at the top of that chunk and replace the pipeline below it so that it filters tourism_stl to the single series with the maximum seasonal_strength_year, joins that row back to tourism, and plots a line chart of quarterly Trips over Quarter. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-9-answer
+#| echo: true
+#| fig-alt: "Time series line chart of quarterly Holiday trips (in thousands) to the Snowy Mountains in New South Wales from 1998 Q1 to 2017 Q4. Every Q3 winter spike surges between roughly 200 and 378 thousand trips while summer and autumn quarters drop below 110 thousand, rising sharply in peak amplitude after 2013."
+tourism_stl |>
+  slice_max(seasonal_strength_year, n = 1) |>
+  left_join(tourism, by = c("State", "Region", "Purpose"), multiple = "all") |>
+  ggplot(aes(x = Quarter, y = Trips)) +
+  geom_line() +
+  labs(title = "Snowy Mountains Holiday Trips (1998 Q1 – 2017 Q4)")
+```
+
+###
+
+Filtering on maximum `seasonal_strength_year` (`0.967`) automatically isolates `"Snowy Mountains"` `"Holiday"` travel in New South Wales, where Quarter 3 ski visits average more than double Quarter 1 summer visits (`260` thousand median in Q3 versus `98.9` thousand in Q1) and peak at `378` thousand in 2017 Q3.
+
+### Exercise 10
+
+Keep `tourism_stl` at the top of that chunk and replace the plot below it with an exploratory scatter plot of `seasonal_strength_year` on the y-axis against `trend_strength` on the x-axis across all 304 series, colored by `Purpose` and faceted by `State`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-10
+#| echo: false
+learnr2::question(
+  "Keep tourism_stl at the top of that chunk and replace the plot below it with an exploratory scatter plot of seasonal_strength_year on the y-axis against trend_strength on the x-axis across all 304 series, colored by Purpose and faceted by State. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-10-answer
+#| echo: true
+#| fig-alt: "Faceted scatter plot of seasonal_strength_year versus trend_strength across 8 Australian states and territories for 304 tourism series, colored by Purpose. Holiday points cluster near the top of almost every state panel above 0.6 seasonal strength, whereas Business, Other, and Visiting points concentrate below 0.5 seasonal strength, with Western Australia and Victoria extending furthest right past 0.85 trend strength."
+tourism_stl |>
+  ggplot(aes(x = trend_strength, y = seasonal_strength_year, color = Purpose)) +
+  geom_point() +
+  facet_wrap(vars(State))
+```
+
+###
+
+Across nearly every state and territory, `"Holiday"` points occupy the upper band (`seasonal_strength_year > 0.6`), while `"Western Australia"` leads all states in median `trend_strength` (`0.646`, peaking at `0.934`) and `"Northern Territory"` exhibits the weakest median trend (`0.405`).
+
+### Exercise 11
+
+Polish that faceted STL feature map into a publication-quality graphic: add dashed reference lines at `0.6` on both axes to mark strong trend and strong seasonality, use semi-transparent points (`alpha = 0.8`), set axis limits from `0` to `1`, apply a clean minimal or black-and-white theme with bottom legend placement, and write an informative title, a subtitle highlighting `"Holiday"` seasonality (`0.967` max) and `"Western Australia"` trend strength (`0.934` max), clear axis labels, and a source caption naming `tsibble::tourism` (`304` quarterly series, 1998–2017). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-11
+#| echo: false
+learnr2::question(
+  "Polish that faceted STL feature map into a publication-quality graphic: add dashed reference lines at 0.6 on both axes to mark strong trend and strong seasonality, use semi-transparent points (alpha = 0.8), set axis limits from 0 to 1, apply a clean minimal or black-and-white theme with bottom legend placement, and write an informative title, a subtitle highlighting \"Holiday\" seasonality (0.967 max) and \"Western Australia\" trend strength (0.934 max), clear axis labels, and a source caption naming tsibble::tourism (304 quarterly series, 1998–2017). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-11-answer
+#| echo: true
+#| fig-alt: "Polished eight-panel scatter plot of STL seasonal strength versus trend strength from 0 to 1 across Australian states and territories, colored by travel purpose with dashed reference thresholds at 0.6. Holiday series dominate the upper quadrants above 0.6 seasonal strength—reaching 0.967 in New South Wales—while Western Australia and Victoria contain the strongest trends up to 0.934."
+tourism_stl |>
+  ggplot(aes(x = trend_strength, y = seasonal_strength_year, color = Purpose)) +
+  geom_hline(yintercept = 0.6, linetype = "dashed", color = "grey65") +
+  geom_vline(xintercept = 0.6, linetype = "dashed", color = "grey65") +
+  geom_point(alpha = 0.8, size = 1.9) +
+  facet_wrap(vars(State), ncol = 4) +
+  scale_x_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
+  scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
+  scale_color_brewer(palette = "Dark2") +
+  theme_bw() +
+  theme(
+    legend.position = "bottom",
+    panel.grid.minor = element_blank()
+  ) +
+  labs(
+    title = "Seasonal Regularity vs. Trend Intensity Across Australian Tourism",
+    subtitle = "Holiday series dominate above 0.6 seasonality (up to 0.967), while Western Australia leads trend growth (up to 0.934)",
+    x = "STL Trend Strength (0 = No Trend, 1 = Remainder-Free Trend)",
+    y = "STL Seasonal Strength (0 = No Seasonality, 1 = Pure Seasonality)",
+    color = "Travel Purpose",
+    caption = "Source: Domestic Overnight Trips, 1998 Q1 – 2017 Q4, tsibble::tourism (304 series)"
+  )
+```
+
+###
+
+Placing dashed `0.6` thresholds on fixed `[0, 1]` axes turns 304 separate 80-quarter trajectories into an immediate diagnostic map: series in the upper-right quadrant require models with both trend and seasonal components, whereas lower-left series behave primarily like noisy levels.
+
+### Exercise 12
+
+Commit your changes to `analysis.qmd` with a clear message such as:
+
+```default
+Add summary, ACF, and STL feature analysis of Australian tourism
+```
+
+Push to GitHub. In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: summary-autocorrelation-and-stl-features-12
+#| echo: false
+learnr2::question(
+  "Commit your changes to analysis.qmd with a clear message such as: Add summary, ACF, and STL feature analysis of Australian tourism Push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+a4c91e2 Add summary, ACF, and STL feature analysis of Australian tourism
+7b12d08 Initial setup of analysis.qmd and .gitignore
+```
+
+###
+
+Committing after each completed section preserves a clean reproducible checkpoint before adding high-dimensional PCA and anomaly diagnostics.
+
+## Multi-Feature Spaces and Outlier Detection
+
+Beyond autocorrelation and STL summaries, **feasts** quantifies signal-to-noise forecastability (`feat_spectral`), unit-root stationarity (`unitroot_kpss`, `unitroot_ndiffs`, `unitroot_nsdiffs`), blockwise stability and lumpiness (`var_tiled_mean`, `var_tiled_var`), and abrupt structural jumps (`shift_level_max`). Combining dozens of standardized features with principal component analysis projects all 304 `tourism` series onto two axes that separate travel regimes and expose extreme outliers.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that aggregates `tourism` across regions and states to national quarterly `Trips` for each `Purpose` (`4` series total), then extracts spectral entropy (`feat_spectral`), KPSS stationarity statistics (`unitroot_kpss`), required regular and seasonal differencing counts (`unitroot_ndiffs` and `unitroot_nsdiffs`), and Guerrero's Box-Cox power parameter (`guerrero`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that aggregates tourism across regions and states to national quarterly Trips for each Purpose (4 series total), then extracts spectral entropy (feat_spectral), KPSS stationarity statistics (unitroot_kpss), required regular and seasonal differencing counts (unitroot_ndiffs and unitroot_nsdiffs), and Guerrero's Box-Cox power parameter (guerrero). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-1-answer
+#| echo: true
+tourism |>
+  group_by(Purpose) |>
+  summarize(Trips = sum(Trips), .groups = "drop") |>
+  features(
+    Trips,
+    list(feat_spectral, unitroot_kpss, unitroot_ndiffs, unitroot_nsdiffs, guerrero)
+  )
+```
+
+###
+
+Shannon `spectral_entropy` approaches `0` for predictable periodic or trended signals and `1` for unpredictable white noise: national `"Holiday"` (`0.479`) and `"Other"` (`0.485`) totals are substantially more structured than `"Visiting"` (`0.641`). Every national purpose series rejects level stationarity on the **[urca](https://cran.r-project.org/package=urca)** KPSS test (`kpss_pvalue <= 0.0244`, requiring `ndiffs = 1` first difference), and all except `"Other"` also require `nsdiffs = 1` seasonal difference.
+
+### Exercise 2
+
+Tiled window features measure blockwise mean *stability* (`var_tiled_mean`) and variance *lumpiness* (`var_tiled_var`), while sliding-window features find the largest sudden jump in mean (`shift_level_max` and `shift_level_index`), median crossings (`n_crossing_points`), and flat runs (`longest_flat_spot`). Replace the code in that chunk so that it filters `tourism` to `"Holiday"` travel, sums quarterly `Trips` by `State` (`8` state series), extracts those five feature functions, and sorts from largest `shift_level_max` to smallest. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-2
+#| echo: false
+learnr2::question(
+  "Tiled window features measure blockwise mean stability (var_tiled_mean) and variance lumpiness (var_tiled_var), while sliding-window features find the largest sudden jump in mean (shift_level_max and shift_level_index), median crossings (n_crossing_points), and flat runs (longest_flat_spot). Replace the code in that chunk so that it filters tourism to \"Holiday\" travel, sums quarterly Trips by State (8 state series), extracts those five feature functions, and sorts from largest shift_level_max to smallest. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-2-answer
+#| echo: true
+tourism |>
+  filter(Purpose == "Holiday") |>
+  group_by(State) |>
+  summarize(Trips = sum(Trips), .groups = "drop") |>
+  features(
+    Trips,
+    list(var_tiled_mean, var_tiled_var, shift_level_max, n_crossing_points, longest_flat_spot)
+  ) |>
+  arrange(desc(shift_level_max))
+```
+
+###
+
+`"Victoria"` (`shift_level_max = 934`) and `"New South Wales"` (`868`) record the largest sliding-window jumps in raw holiday trip volume because they are Australia's two biggest holiday markets, whereas `"Western Australia"` shows the highest standardized tiled-mean instability (`var_tiled_mean = 0.701`) with its largest level shift occurring late in the sample at quarter index `65` (2014 Q1).
+
+### Exercise 3
+
+Now build a comprehensive multi-family feature matrix across all 304 disaggregated `tourism` series. Replace the code in that chunk so that it saves `tourism_features` by extracting 12 fast **feasts** feature functions on `Trips`—`feat_stl`, `feat_acf`, `feat_pacf`, `feat_spectral`, `unitroot_kpss`, `ljung_box`, `var_tiled_mean`, `var_tiled_var`, `shift_level_max`, `shift_var_max`, `n_crossing_points`, and `longest_flat_spot`—and prints a one-row summary tibble reporting `n_series`, `n_total_cols`, `n_numeric_features`, and `any_missing`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-3
+#| echo: false
+learnr2::question(
+  "Now build a comprehensive multi-family feature matrix across all 304 disaggregated tourism series. Replace the code in that chunk so that it saves tourism_features by extracting 12 fast feasts feature functions on Trips—feat_stl, feat_acf, feat_pacf, feat_spectral, unitroot_kpss, ljung_box, var_tiled_mean, var_tiled_var, shift_level_max, shift_var_max, n_crossing_points, and longest_flat_spot—and prints a one-row summary tibble reporting n_series, n_total_cols, n_numeric_features, and any_missing. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-3-answer
+#| echo: true
+tourism_features <- tourism |>
+  features(
+    Trips,
+    list(
+      feat_stl, feat_acf, feat_pacf, feat_spectral,
+      unitroot_kpss, ljung_box, var_tiled_mean, var_tiled_var,
+      shift_level_max, shift_var_max, n_crossing_points, longest_flat_spot
+    )
+  )
+
+tibble(
+  n_series = nrow(tourism_features),
+  n_total_cols = ncol(tourism_features),
+  n_numeric_features = ncol(tourism_features) - 3L,
+  any_missing = anyNA(tourism_features)
+)
+```
+
+###
+
+All `304` regional purpose series compress cleanly into `36` columns—`3` identifying keys (`Region`, `State`, `Purpose`) plus `33` complete numeric features with zero missing values (`any_missing = FALSE`).
+
+### Exercise 4
+
+Keep `tourism_features` at the top of that chunk and replace the summary below it so that it selects the three continuous seasonality metrics—`season_acf1`, `season_pacf`, and `seasonal_strength_year`—and computes their `3 x 3` Pearson correlation matrix rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-4
+#| echo: false
+learnr2::question(
+  "Keep tourism_features at the top of that chunk and replace the summary below it so that it selects the three continuous seasonality metrics—season_acf1, season_pacf, and seasonal_strength_year—and computes their 3 x 3 Pearson correlation matrix rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-4-answer
+#| echo: true
+tourism_features |>
+  select(season_acf1, season_pacf, seasonal_strength_year) |>
+  cor() |>
+  round(3)
+```
+
+###
+
+All three seasonal metrics carry strongly aligned information across the 304 series: `season_acf1` and `season_pacf` correlate at `0.928`, while `seasonal_strength_year` correlates at `0.849` with `season_acf1` and `0.851` with `season_pacf`.
+
+### Exercise 5
+
+Keep `tourism_features` at the top of that chunk and replace the correlation table below it with a pairwise plot matrix of `season_acf1`, `season_pacf`, and `seasonal_strength_year` colored by `Purpose` (with progress output disabled). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-5
+#| echo: false
+learnr2::question(
+  "Keep tourism_features at the top of that chunk and replace the correlation table below it with a pairwise plot matrix of season_acf1, season_pacf, and seasonal_strength_year colored by Purpose (with progress output disabled). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-5-answer
+#| echo: true
+#| message: false
+#| warning: false
+#| fig-alt: "Three-by-three GGally pairwise plot matrix of season_acf1, season_pacf, and seasonal_strength_year across 304 tourism series colored by Purpose. Diagonal density curves and lower-triangle scatter plots show Holiday series shifted strongly rightward (seasonal_strength_year peaking above 0.8 and season_acf1 above 0.5) with tight upward-curving positive associations above r = 0.84 across all three pairs."
+tourism_features |>
+  select(Purpose, season_acf1, season_pacf, seasonal_strength_year) |>
+  ggpairs(
+    columns = 2:4,
+    mapping = aes(color = Purpose, alpha = 0.6),
+    progress = FALSE
+  )
+```
+
+###
+
+The diagonal density curves show `"Holiday"` distributions shifted dramatically rightward on all three metrics, while the lower-triangle scatter panels reveal nonlinear curvature near `seasonal_strength_year = 1` where variance-ratio saturation compresses extreme seasonal series toward the upper bound.
+
+### Exercise 6
+
+Pairwise matrices become unwieldy across 33 features, so principal component analysis (PCA) finds orthogonal linear combinations of standardized features capturing maximal variance. Keep `tourism_features` at the top of that chunk and update the code below it so that it drops the three key columns (`Region`, `State`, `Purpose`), fits standardized PCA (`scale = TRUE`) saved as `pca_fit`, and displays the eigenvalue variance table (`PC`, `std.dev`, `percent`, `cumulative`) for the first 5 principal components. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-6
+#| echo: false
+learnr2::question(
+  "Pairwise matrices become unwieldy across 33 features, so principal component analysis (PCA) finds orthogonal linear combinations of standardized features capturing maximal variance. Keep tourism_features at the top of that chunk and update the code below it so that it drops the three key columns (Region, State, Purpose), fits standardized PCA (scale = TRUE) saved as pca_fit, and displays the eigenvalue variance table (PC, std.dev, percent, cumulative) for the first 5 principal components. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-6-answer
+#| echo: true
+pca_fit <- tourism_features |>
+  select(-Region, -State, -Purpose) |>
+  prcomp(scale = TRUE)
+
+tidy(pca_fit, matrix = "eigenvalues") |>
+  head(5)
+```
+
+###
+
+Standardizing all 33 features (`scale = TRUE`) prevents high-magnitude raw-scale metrics like `spikiness` and `shift_level_max` from dominating bounded `[0, 1]` ratios: `PC1` captures `29.6%` of total feature variance (`std.dev = 3.12`) and `PC2` captures another `19.8%` (`std.dev = 2.55`), summarizing nearly half (`49.3%`) of the 33-dimensional feature space in just two coordinates.
+
+### Exercise 7
+
+To interpret what `PC1` and `PC2` measure, inspect their largest feature weights in the rotation matrix. Keep `tourism_features` and `pca_fit` at the top of that chunk and update the code below them so that it tidies `pca_fit`'s `"rotation"` matrix, filters to the first two components (`PC` equal to `1` or `2`), and selects the top 5 features by absolute loading magnitude within each of `PC1` and `PC2`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-7
+#| echo: false
+learnr2::question(
+  "To interpret what PC1 and PC2 measure, inspect their largest feature weights in the rotation matrix. Keep tourism_features and pca_fit at the top of that chunk and update the code below them so that it tidies pca_fit's \"rotation\" matrix, filters to PC in 1 and 2, and selects the top 5 features by absolute loading magnitude within each of PC1 and PC2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-7-answer
+#| echo: true
+tidy(pca_fit, matrix = "rotation") |>
+  filter(PC %in% c(1, 2)) |>
+  slice_max(abs(value), n = 5, by = PC)
+```
+
+###
+
+`PC1` loads positively on partial and seasonal autocorrelations (`pacf5 = 0.303`, `season_acf1 = 0.300`, `acf10 = 0.284`, `seasonal_strength_year = 0.272`) and negatively on `spectral_entropy` (`-0.288`), measuring overall signal predictability and seasonal persistence, whereas `PC2` loads negatively on tiled-mean instability (`var_tiled_mean = -0.367`), `acf1` (`-0.352`), `lb_stat` (`-0.305`), and `trend_strength` (`-0.290`) and positively on `n_crossing_points` (`0.275`), contrasting strongly trended series against stationary seasonal series.
+
+### Exercise 8
+
+Keep `tourism_features` and `pca_fit` at the top of that chunk, augment `pca_fit` onto `tourism_features` saved as `tourism_pcs`, and summarize series count `n`, median `.fittedPC1`, median `.fittedPC2`, and the proportion of series with `.fittedPC1 > 0` and `.fittedPC2 > 0` for each `Purpose`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-8
+#| echo: false
+learnr2::question(
+  "Keep tourism_features and pca_fit at the top of that chunk, augment pca_fit onto tourism_features saved as tourism_pcs, and summarize series count n, median .fittedPC1, median .fittedPC2, and the proportion of series with .fittedPC1 > 0 and .fittedPC2 > 0 for each Purpose. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-8-answer
+#| echo: true
+tourism_pcs <- augment(pca_fit, tourism_features)
+
+tourism_pcs |>
+  summarize(
+    n = n(),
+    med_pc1 = median(.fittedPC1),
+    med_pc2 = median(.fittedPC2),
+    prop_pc1_pos = mean(.fittedPC1 > 0),
+    prop_pc2_pos = mean(.fittedPC2 > 0),
+    .by = Purpose
+  )
+```
+
+###
+
+`"Holiday"` travel separates sharply from the other three purposes along both axes, posting positive medians on `.fittedPC1` (`2.68`, with `69.7%` positive) and `.fittedPC2` (`1.88`, with `78.9%` positive), whereas `"Business"` (`med_pc1 = -1.55`, `med_pc2 = -0.502`) and `"Other"` (`med_pc1 = -2.09`) concentrate on the low-seasonality left side.
+
+### Exercise 9
+
+Anomalous series stand far from the origin `(0, 0)` in principal-component space regardless of axis sign conventions. Keep `tourism_pcs` defined in that chunk and update the display pipeline below it so that it computes radial distance $d = \sqrt{\text{.fittedPC1}^2 + \text{.fittedPC2}^2}$ as `pc_dist`, filters to extreme outliers with `pc_dist > 11`, sorts from largest `pc_dist` to smallest, and selects `Region`, `State`, `Purpose`, `.fittedPC1`, `.fittedPC2`, `pc_dist`, `trend_strength`, and `seasonal_strength_year`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-9
+#| echo: false
+learnr2::question(
+  "Anomalous series stand far from the origin (0, 0) in principal-component space regardless of axis sign conventions. Keep tourism_pcs defined in that chunk and update the display pipeline below it so that it computes radial distance pc_dist as the square root of (.fittedPC1^2 + .fittedPC2^2), filters to extreme outliers with pc_dist > 11, sorts from largest pc_dist to smallest, and selects Region, State, Purpose, .fittedPC1, .fittedPC2, pc_dist, trend_strength, and seasonal_strength_year. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-9-answer
+#| echo: true
+tourism_pcs |>
+  mutate(pc_dist = sqrt(.fittedPC1^2 + .fittedPC2^2)) |>
+  filter(pc_dist > 11) |>
+  arrange(desc(pc_dist)) |>
+  select(
+    Region, State, Purpose,
+    .fittedPC1, .fittedPC2, pc_dist,
+    trend_strength, seasonal_strength_year
+  )
+```
+
+###
+
+Four series exceed `pc_dist = 11`, splitting into two distinct anomaly archetypes: ultra-regular coastal holiday destinations `"South Coast"` (`pc_dist = 14.5`, `seasonal_strength_year = 0.952`, `trend_strength = 0.526`) and `"Great Ocean Road"` (`pc_dist = 11.5`, `seasonal_strength_year = 0.956`), versus relentlessly trended, weakly seasonal series `"Australia's North West"` `"Business"` (`pc_dist = 13.2`, `trend_strength = 0.934`, `seasonal_strength_year = 0.367`) and `"Melbourne"` `"Holiday"` (`pc_dist = 13.1`, `trend_strength = 0.864`, `seasonal_strength_year = 0.308`).
+
+### Exercise 10
+
+Verify why those four outliers stand apart by inspecting their raw time series. Keep `tourism_pcs` in that chunk and replace the output below it so that it filters `tourism_pcs` to radial distance $\sqrt{\text{.fittedPC1}^2 + \text{.fittedPC2}^2} > 11$, joins those four rows back to `tourism`, builds a readable `series_label` combining `Region`, `State`, and `Purpose`, and plots `Trips` over `Quarter` in a 4-row vertical facet grid with free y-axis scales. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-10
+#| echo: false
+learnr2::question(
+  "Verify why those four outliers stand apart by inspecting their raw time series. Keep tourism_pcs in that chunk and replace the output below it so that it filters tourism_pcs to radial distance above 11, joins those four rows back to tourism, builds a readable series_label combining Region, State, and Purpose, and plots Trips over Quarter in a 4-row vertical facet grid with free y-axis scales. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-10-answer
+#| echo: true
+#| fig-alt: "Four-row faceted line chart with free vertical scales showing quarterly Trips from 1998 to 2017 for the four PC outliers. Great Ocean Road and South Coast Holiday series oscillate in tall, nearly stationary annual sawtooth waves, whereas Australia's North West Business surges roughly fivefold after 2010 with minimal seasonality and Melbourne Holiday climbs steadily from ~350 to nearly 650 thousand trips without summer spikes."
+tourism_pcs |>
+  filter(sqrt(.fittedPC1^2 + .fittedPC2^2) > 11) |>
+  left_join(tourism, by = c("Region", "State", "Purpose"), multiple = "all") |>
+  mutate(series_label = paste0(Region, " (", State, " – ", Purpose, ")")) |>
+  ggplot(aes(x = Quarter, y = Trips)) +
+  geom_line() +
+  facet_grid(rows = vars(series_label), scales = "free_y") +
+  labs(title = "Four Anomalous Series Identified in Principal-Component Space")
+```
+
+###
+
+Plotting the raw data confirms every feature diagnosis: `"Melbourne"` behaves like a year-round urban cultural hub rather than a seasonal beach resort, `"Australia's North West"` captures fly-in mining business travel booming after 2010, and `"South Coast"` and `"Great Ocean Road"` trace razor-sharp annual summer waves with modest long-run drift.
+
+### Exercise 11
+
+Create your second polished publication-quality plot: map `.fittedPC1` to `x`, `.fittedPC2` to `y`, and `Purpose` to color across all 304 series in `tourism_pcs`, add dashed zero crosshairs, highlight and directly label the four anomalous series ($\sqrt{\text{.fittedPC1}^2 + \text{.fittedPC2}^2} > 11$) with their `Region` and `Purpose`, state the exact variance percentages (`29.6%` and `19.8%`) in the axis titles, and include a clear title, subtitle, and source caption on a clean theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-11
+#| echo: false
+learnr2::question(
+  "Create your second polished publication-quality plot: map .fittedPC1 to x, .fittedPC2 to y, and Purpose to color across all 304 series in tourism_pcs, add dashed zero crosshairs, highlight and directly label the four anomalous series (radial distance above 11) with their Region and Purpose, state the exact variance percentages (29.6% and 19.8%) in the axis titles, and include a clear title, subtitle, and source caption on a clean theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-11-answer
+#| echo: true
+#| fig-alt: "Scatter plot of the first two principal components (.fittedPC1 explaining 29.6% of variance on x, .fittedPC2 explaining 19.8% on y) across 304 Australian tourism series colored by Purpose, with dashed zero crosshairs and labeled outliers. Holiday points cluster in the upper-right quadrant while Business, Visiting, and Other cluster left of zero, with South Coast (Holiday) and Great Ocean Road (Holiday) extending past PC1 = 10 and Melbourne (Holiday) and Australia's North West (Business) dropping below PC2 = -10."
+pc_outliers <- tourism_pcs |>
+  filter(sqrt(.fittedPC1^2 + .fittedPC2^2) > 11) |>
+  mutate(label = paste0(Region, " (", Purpose, ")"))
+
+tourism_pcs |>
+  ggplot(aes(x = .fittedPC1, y = .fittedPC2, color = Purpose)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey70") +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "grey70") +
+  geom_point(alpha = 0.75, size = 2) +
+  geom_point(data = pc_outliers, size = 3.2, shape = 21, stroke = 1.1, fill = NA, color = "black") +
+  geom_text(
+    data = pc_outliers,
+    aes(label = label),
+    size = 3.1,
+    hjust = 0.95,
+    vjust = -0.7,
+    color = "grey15",
+    show.legend = FALSE
+  ) +
+  scale_x_continuous(expand = expansion(mult = c(0.08, 0.12))) +
+  scale_y_continuous(expand = expansion(mult = c(0.12, 0.12))) +
+  scale_color_brewer(palette = "Dark2") +
+  theme_minimal() +
+  theme(
+    legend.position = "bottom",
+    panel.grid.minor = element_blank()
+  ) +
+  labs(
+    title = "Principal Component Instance Space of 304 Australian Tourism Series",
+    subtitle = "First two components capture 49.3% of variance across 33 features, separating Holiday seasonality and flagging 4 outliers",
+    x = "First Principal Component: Seasonal & Serial Predictability (29.6% of Variance)",
+    y = "Second Principal Component: Stability vs. Trend Growth (19.8% of Variance)",
+    color = "Travel Purpose",
+    caption = "Source: 33 feasts features on tsibble::tourism (1998 Q1 – 2017 Q4, 304 series)"
+  )
+```
+
+###
+
+Projecting 33 standardized features onto two principal axes turns anomaly detection across hundreds of series into a single scatter plot, immediately surfacing urban holiday markets that lack seasonality (`"Melbourne"`) and resource-boom regions with rapid structural growth (`"Australia's North West"`).
+
+### Exercise 12
+
+Commit your completed feature-space and outlier analysis to Git with a descriptive message:
+
+```default
+Add multi-feature PCA projection and outlier diagnostics
+```
+
+Push to GitHub. In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: multi-feature-spaces-and-outlier-detection-12
+#| echo: false
+learnr2::question(
+  "Commit your completed feature-space and outlier analysis to Git with a descriptive message: Add multi-feature PCA projection and outlier diagnostics Push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+e83b410 Add multi-feature PCA projection and outlier diagnostics
+a4c91e2 Add summary, ACF, and STL feature analysis of Australian tourism
+7b12d08 Initial setup of analysis.qmd and .gitignore
+```
+
+###
+
+Your repository history now documents the complete workflow from univariate quantiles and STL decomposition ratios to multivariate PCA instance spaces.
+
+## Summary
+
+This tutorial covered [Chapter 4: Time Series Features](https://otexts.com/fpp3/features.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You have learned how to summarize large collections of series with quantile, autocorrelation, and STL decomposition metrics, diagnose forecastability and stationarity, and combine dozens of features via principal component analysis to isolate unusual trajectories.
+
+To explore how PCA over time series features guides algorithm selection and benchmark testing, read Yanfei Kang, Rob J Hyndman, and Kate Smith-Miles's 2017 *International Journal of Forecasting* article "[Visualising forecasting algorithm performance using time series instance spaces](https://doi.org/10.1016/j.ijforecast.2016.09.004)" and browse the full catalog of extractors in the **[feasts package reference](https://feasts.tidyverts.org/reference/index.html)**.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/time-series-features/blob/main/analysis.qmd`.
+
+###
+
+Compressing each historical series into a fixed feature vector lets analysts screen thousands of operational SKUs, sensors, or regional series for data-entry glitches and regime shifts before fitting a single forecast model.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/time-series-features/`.
+
+###
+
+In Chapter 5, those same autocorrelation and stationarity diagnostics become residual checks inside the forecaster's modeling workflow.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "time-series-features")
+```

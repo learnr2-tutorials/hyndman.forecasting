@@ -1,0 +1,1273 @@
+---
+title: "Judgmental Forecasts"
+subtitle: "Structured expert judgment, Delphi panels, analogies, scenarios, and disciplined adjustments to statistical forecasts."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 6
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(fpp3)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 6: Judgmental Forecasts](https://otexts.com/fpp3/judgmental.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn how cognitive biases distort unaided human predictions, how structured protocols—Delphi panels, similarity-weighted analogies, and scenario ranges—improve forecasts when historical observations do not exist, and when selective judgmental overrides help or harm statistical baseline models.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `judgmental-forecasts`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Judgmental Forecasts"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named judgmental-forecasts. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Judgmental Forecasts\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Forecasters turn to expert judgment in three settings: launching products or policies with zero prior data, revising statistical model outputs for fresh events, and blending independent human and statistical predictions. Whenever past observations exist, statistical models remain the superior starting baseline.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[fpp3](https://cran.r-project.org/package=fpp3)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, fpp3, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fpp3)
+library(scales)
+```
+
+###
+
+**fpp3** attaches **[tsibble](https://tsibble.tidyverts.org/)**, **[fable](https://fable.tidyverts.org/)**, and the two flagship datasets behind Chapter 6's real-world case studies: `PBS` (Australian subsidized prescription medicines) and `tourism` (Australian domestic overnight travel).
+
+## Structured Judgment and New Product Launches
+
+Unstructured human predictions suffer from inconsistency, recency bias, wishful thinking, anchoring to recent figures, and conflating operational targets with honest expectations. Clear task definitions, checklists, written justifications, ongoing accuracy audits, and separating forecasters from decision-makers curb those distortions—as demonstrated by Australia's Pharmaceutical Benefits Scheme (`PBS`), Delphi consensus rounds, structured analogies, and scenario analysis.
+
+### Exercise 1
+
+Add a chunk to `analysis.qmd` that converts `PBS` to a tibble and summarizes each combination of `Concession` and `Type` by counting distinct `Month` values (`months`), distinct `ATC2` drug classes (`atc2_groups`), distinct `ATC2` series (`script_series`), and cumulative expenditure in billions of Australian dollars (`total_cost_billions = sum of Cost / 1e9`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-1
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that converts PBS to a tibble and summarizes each combination of Concession and Type by counting distinct Month values (months), distinct ATC2 drug classes (atc2_groups), distinct ATC2 series (script_series), and cumulative expenditure in billions of Australian dollars (total_cost_billions = sum of Cost / 1e9). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-1-answer
+#| echo: true
+PBS |>
+  as_tibble() |>
+  summarise(
+    months = n_distinct(Month),
+    atc2_groups = n_distinct(ATC2),
+    script_series = n_distinct(ATC2),
+    total_cost_billions = sum(Cost) / 1e9,
+    .by = c(Concession, Type)
+  )
+```
+
+###
+
+Across 84 `ATC2` therapeutic groups and 4 beneficiary-payment categories (`336` series each for `Scripts` volume and `Cost` expenditure, or `672` series overall), `PBS` spans 204 months (`1991 Jul` to `2008 Jun`) and `\$58.7` billion in government-subsidized drug spending.
+
+### Exercise 2
+
+Replace the code in that chunk so that it filters `PBS` to the final fiscal year in the dataset (`2007 Jul` through `2008 Jun`), summarizes `scripts_millions`, `cost_millions`, and `cost_per_script` (`sum of Cost / sum of Scripts`) for each `Concession` and `Type` pair, adds `cost_share`, and sorts from highest `cost_millions` to lowest. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it filters PBS to the final fiscal year in the dataset (2007 Jul through 2008 Jun), summarizes scripts_millions, cost_millions, and cost_per_script (sum of Cost / sum of Scripts) for each Concession and Type pair, adds cost_share, and sorts from highest cost_millions to lowest. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-2-answer
+#| echo: true
+PBS |>
+  filter(Month >= yearmonth("2007 Jul"), Month <= yearmonth("2008 Jun")) |>
+  as_tibble() |>
+  summarise(
+    scripts_millions = sum(Scripts) / 1e6,
+    cost_millions = sum(Cost) / 1e6,
+    cost_per_script = sum(Cost) / sum(Scripts),
+    .by = c(Concession, Type)
+  ) |>
+  mutate(cost_share = cost_millions / sum(cost_millions)) |>
+  arrange(desc(cost_millions))
+```
+
+###
+
+In fiscal year 2007/08 (`\$5,911` million total), `Concessional` `Co-payments` generated `59.6%` of expenditure (`\$3,521` million across `112` million scripts), while `General` `Co-payments` averaged `\$53.0` per script because only medicines priced above the general patient co-payment threshold trigger subsidy claims.
+
+### Exercise 3
+
+When a pharmaceutical manufacturer applies to list a brand-new drug class on the `PBS` or lawmakers alter co-payment thresholds, historical script counts before entry equal zero. Replace the code in that chunk so that it filters `PBS` to positive `Scripts` rows, finds each `ATC2` and `ATC2_desc` group's earliest active month (`first_active`), count of `active_months`, `total_scripts_k` (in thousands), and 2007/08 spending `fy08_cost_m` (in millions), keeps only classes where `first_active` is strictly after `1991 Jul`, and sorts by `fy08_cost_m` descending. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-3
+#| echo: false
+learnr2::question(
+  "When a pharmaceutical manufacturer applies to list a brand-new drug class on the PBS or lawmakers alter co-payment thresholds, historical script counts before entry equal zero. Replace the code in that chunk so that it filters PBS to positive Scripts rows, finds each ATC2 and ATC2_desc group's earliest active month (first_active), count of active_months, total_scripts_k (in thousands), and 2007/08 spending fy08_cost_m (in millions), keeps only classes where first_active is strictly after 1991 Jul, and sorts by fy08_cost_m descending. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-3-answer
+#| echo: true
+PBS |>
+  as_tibble() |>
+  filter(Scripts > 0) |>
+  summarise(
+    first_active = min(Month),
+    active_months = n_distinct(Month),
+    total_scripts_k = sum(Scripts) / 1e3,
+    fy08_cost_m = sum(Cost[Month >= yearmonth("2007 Jul")]) / 1e6,
+    .by = c(ATC2, ATC2_desc)
+  ) |>
+  filter(first_active > yearmonth("1991 Jul")) |>
+  arrange(desc(fy08_cost_m))
+```
+
+###
+
+`L03` (`IMMUNOSTIMULANTS`) entered the `PBS` in `1992 Dec` with zero prior observations and expanded to `\$97.9` million in 2007/08, while `A05` (`BILE AND LIVER THERAPY`) entered in `2000 Nov` and reached `\$6.02` million—explaining why the Pharmaceutical Benefits Advisory Committee mandates structured pre-listing and 12- and 24-month post-listing reviews.
+
+### Exercise 4
+
+Examine *anchoring*, where forecasters cling too closely to the most recent observed figure and underreact to sustained momentum. Replace the code in that chunk so that it sums annual `PBS` expenditure (`cost_m`, in millions) for `ATC2 == "C10"` (cholesterol-lowering statins) over complete calendar years `1992` through `2007`, forms an `anchored_forecast_m` equal to `0.70` times the previous year's expenditure plus `0.30` times linear trend continuation (`prior_cost_m` plus the previous year's annual change), and summarizes `years`, `mean_actual_growth_m`, `mean_signed_error_m` (actual minus anchored forecast), and `rmse_m`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-4
+#| echo: false
+learnr2::question(
+  "Examine anchoring, where forecasters cling too closely to the most recent observed figure and underreact to sustained momentum. Replace the code in that chunk so that it sums annual PBS expenditure (cost_m, in millions) for ATC2 == \"C10\" (cholesterol-lowering statins) over complete calendar years 1992 through 2007, forms an anchored_forecast_m equal to 0.70 times the previous year's expenditure plus 0.30 times linear trend continuation (prior_cost_m plus the previous year's annual change), and summarizes years, mean_actual_growth_m, mean_signed_error_m (actual minus anchored forecast), and rmse_m. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-4-answer
+#| echo: true
+PBS |>
+  filter(ATC2 == "C10") |>
+  index_by(Year = year(Month)) |>
+  summarise(cost_m = sum(Cost) / 1e6) |>
+  filter(Year >= 1992, Year <= 2007) |>
+  as_tibble() |>
+  mutate(
+    prior_cost_m = lag(cost_m),
+    annual_growth_m = cost_m - prior_cost_m,
+    anchored_forecast_m = 0.70 * prior_cost_m + 0.30 * (prior_cost_m + lag(annual_growth_m)),
+    anchored_error_m = cost_m - anchored_forecast_m
+  ) |>
+  filter(!is.na(anchored_forecast_m)) |>
+  summarise(
+    years = n(),
+    mean_actual_growth_m = mean(annual_growth_m),
+    mean_signed_error_m = mean(anchored_error_m),
+    rmse_m = sqrt(mean(anchored_error_m^2))
+  )
+```
+
+###
+
+As `C10` statin spending climbed from `\$96.4` million in `1992` to `\$1,038` million in `2007` (`\$66.4` million mean annual growth), anchoring `70%` of each prediction to the prior year's level produced a systematic downward bias of `\$47.9` million per year and an `RMSE` of `\$55.2` million.
+
+### Exercise 5
+
+To avoid anchoring and dominant-voice group meetings, the *Delphi method* gathers anonymous forecasts and written rationales from `5` to `20` experts across `2` or `3` facilitator-guided rounds. Replace the code in that chunk so that it creates a tibble for `expert` `1` through `12` forecasting first-year scripts (in thousands) across three rounds—`round_1`: `[95, 110, 125, 130, 140, 145, 155, 165, 175, 190, 220, 410]`, `round_2`: `[115, 122, 130, 135, 142, 146, 152, 158, 164, 172, 185, 260]`, and `round_3`: `[126, 130, 134, 138, 143, 147, 150, 154, 158, 163, 170, 195]`—pivots to long format by `round`, and computes `mean_k`, `median_k`, interquartile range `iqr_k`, and standard deviation `sd_k` for each round. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-5
+#| echo: false
+learnr2::question(
+  "To avoid anchoring and dominant-voice group meetings, the Delphi method gathers anonymous forecasts and written rationales from 5 to 20 experts across 2 or 3 facilitator-guided rounds. Replace the code in that chunk so that it creates a tibble for expert 1 through 12 forecasting first-year scripts (in thousands) across three rounds—round_1: [95, 110, 125, 130, 140, 145, 155, 165, 175, 190, 220, 410], round_2: [115, 122, 130, 135, 142, 146, 152, 158, 164, 172, 185, 260], and round_3: [126, 130, 134, 138, 143, 147, 150, 154, 158, 163, 170, 195]—pivots to long format by round, and computes mean_k, median_k, interquartile range iqr_k, and standard deviation sd_k for each round. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-5-answer
+#| echo: true
+tibble(
+  expert = 1:12,
+  round_1 = c(95, 110, 125, 130, 140, 145, 155, 165, 175, 190, 220, 410),
+  round_2 = c(115, 122, 130, 135, 142, 146, 152, 158, 164, 172, 185, 260),
+  round_3 = c(126, 130, 134, 138, 143, 147, 150, 154, 158, 163, 170, 195)
+) |>
+  pivot_longer(-expert, names_to = "round", values_to = "forecast_k") |>
+  summarise(
+    mean_k = mean(forecast_k),
+    median_k = median(forecast_k),
+    iqr_k = IQR(forecast_k),
+    sd_k = sd(forecast_k),
+    .by = round
+  )
+```
+
+###
+
+Sharing summary statistics and highlighting rationales outside the middle quartiles shrinks the panel's interquartile spread from `50.0` thousand in `round_1` to `22.2` thousand in `round_3` and cuts standard deviation from `82.6` to `19.3`, achieving low dispersion in three rounds before panelist fatigue sets in.
+
+### Exercise 6
+
+Facilitators typically aggregate final Delphi submissions with equal weights, yet a single extreme estimate can skew an untrimmed mean. Replace the code in that chunk so that it summarizes those same three Delphi rounds using `equal_mean`, a 10% symmetric trimmed mean (`trimmed_mean_10`), `median_val`, and the skew gap `mean_minus_median`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-6
+#| echo: false
+learnr2::question(
+  "Facilitators typically aggregate final Delphi submissions with equal weights, yet a single extreme estimate can skew an untrimmed mean. Replace the code in that chunk so that it summarizes those same three Delphi rounds using equal_mean, a 10% symmetric trimmed mean (trimmed_mean_10), median_val, and the skew gap mean_minus_median. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-6-answer
+#| echo: true
+tibble(
+  expert = 1:12,
+  round_1 = c(95, 110, 125, 130, 140, 145, 155, 165, 175, 190, 220, 410),
+  round_2 = c(115, 122, 130, 135, 142, 146, 152, 158, 164, 172, 185, 260),
+  round_3 = c(126, 130, 134, 138, 143, 147, 150, 154, 158, 163, 170, 195)
+) |>
+  pivot_longer(-expert, names_to = "round", values_to = "forecast_k") |>
+  summarise(
+    equal_mean = mean(forecast_k),
+    trimmed_mean_10 = mean(forecast_k, trim = 0.10),
+    median_val = median(forecast_k),
+    mean_minus_median = mean(forecast_k) - median(forecast_k),
+    .by = round
+  )
+```
+
+###
+
+In `round_1`, one `410` thousand outlier inflates `equal_mean` (`172` thousand) `21.7` thousand above `median_val` (`150` thousand), whereas 10% trimming (`156` thousand) and iterative feedback (`mean_minus_median = 2.17` in `round_3`) align the panel near `149–151` thousand scripts.
+
+### Exercise 7
+
+*Structured analogies* ask experts to list multiple comparable past launches, score each comparison's similarity on a numerical scale, and combine outcomes with similarity weights rather than relying on one vivid memory. Replace the code in that chunk so that it creates a five-row analogy table (`analogy`: `"Antiviral launch A"`, `"Biologic launch B"`, `"Cardio reformulation C"`, `"Specialty launch D"`, `"Orphan therapy E"` with `first_year_scripts_k` `[148, 162, 135, 154, 68]`, `similarity_rating` `[9, 8, 7, 8, 2]`, and `direct_experience` `[TRUE, TRUE, TRUE, FALSE, FALSE]`) and computes `unweighted_mean_k`, `similarity_weighted_k`, `experienced_weighted_k` (weighted average over rows where `direct_experience` is true), and `single_weak_analogy_k` (`min` of `first_year_scripts_k`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-7
+#| echo: false
+learnr2::question(
+  "Structured analogies ask experts to list multiple comparable past launches, score each comparison's similarity on a numerical scale, and combine outcomes with similarity weights rather than relying on one vivid memory. Replace the code in that chunk so that it creates a five-row analogy table (analogy: \"Antiviral launch A\", \"Biologic launch B\", \"Cardio reformulation C\", \"Specialty launch D\", \"Orphan therapy E\" with first_year_scripts_k [148, 162, 135, 154, 68], similarity_rating [9, 8, 7, 8, 2], and direct_experience [TRUE, TRUE, TRUE, FALSE, FALSE]) and computes unweighted_mean_k, similarity_weighted_k, experienced_weighted_k (weighted average over rows where direct_experience is true), and single_weak_analogy_k (min of first_year_scripts_k). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-7-answer
+#| echo: true
+tibble(
+  analogy = c(
+    "Antiviral launch A", "Biologic launch B", "Cardio reformulation C",
+    "Specialty launch D", "Orphan therapy E"
+  ),
+  first_year_scripts_k = c(148, 162, 135, 154, 68),
+  similarity_rating = c(9, 8, 7, 8, 2),
+  direct_experience = c(TRUE, TRUE, TRUE, FALSE, FALSE)
+) |>
+  mutate(weight = similarity_rating / sum(similarity_rating)) |>
+  summarise(
+    unweighted_mean_k = mean(first_year_scripts_k),
+    similarity_weighted_k = sum(weight * first_year_scripts_k),
+    experienced_weighted_k = sum(
+      first_year_scripts_k[direct_experience] * similarity_rating[direct_experience]
+    ) / sum(similarity_rating[direct_experience]),
+    single_weak_analogy_k = min(first_year_scripts_k)
+  )
+```
+
+###
+
+Fixating on the poorly matched orphan therapy (`similarity_rating = 2`) would predict just `68` thousand scripts, whereas weighting all five analogies by similarity gives `145.3` thousand and focusing on three directly experienced analogies gives `148.9` thousand—consistent with Green and Armstrong's finding that experts citing more than two firsthand analogies produce the sharpest forecasts.
+
+### Exercise 8
+
+Unlike Delphi and structured analogies—which target a single most probable figure—*scenario forecasting* maps out contrasting driver combinations for contingency planning. Replace the code in that chunk so that it builds a three-row table (`scenario`: `"Worst (low uptake)"`, `"Middle (baseline)"`, `"Best (rapid switch)"` with `eligible_patients_k` `[45, 60, 80]`, `market_share` `[0.18, 0.28, 0.40]`, `scripts_per_patient` `[8.0, 9.5, 10.5]`, and `net_subsidy_aud` `[52, 52, 48]`) and computes `annual_scripts_k` (`eligible_patients_k * market_share * scripts_per_patient`) and `annual_budget_m` (`annual_scripts_k * 1000 * net_subsidy_aud / 1e6`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-8
+#| echo: false
+learnr2::question(
+  "Unlike Delphi and structured analogies—which target a single most probable figure—scenario forecasting maps out contrasting driver combinations for contingency planning. Replace the code in that chunk so that it builds a three-row table (scenario: \"Worst (low uptake)\", \"Middle (baseline)\", \"Best (rapid switch)\" with eligible_patients_k [45, 60, 80], market_share [0.18, 0.28, 0.40], scripts_per_patient [8.0, 9.5, 10.5], and net_subsidy_aud [52, 52, 48]) and computes annual_scripts_k (eligible_patients_k * market_share * scripts_per_patient) and annual_budget_m (annual_scripts_k * 1000 * net_subsidy_aud / 1e6). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-8-answer
+#| echo: true
+tibble(
+  scenario = c("Worst (low uptake)", "Middle (baseline)", "Best (rapid switch)"),
+  eligible_patients_k = c(45, 60, 80),
+  market_share = c(0.18, 0.28, 0.40),
+  scripts_per_patient = c(8.0, 9.5, 10.5),
+  net_subsidy_aud = c(52, 52, 48)
+) |>
+  mutate(
+    annual_scripts_k = eligible_patients_k * market_share * scripts_per_patient,
+    annual_budget_m = annual_scripts_k * 1000 * net_subsidy_aud / 1e6
+  )
+```
+
+###
+
+Interacting drivers create a wide contingency envelope around the `\$8.30` million (`160` thousand scripts) baseline—from `\$3.37` million (`64.8` thousand scripts) under slow uptake to `\$16.1` million (`336` thousand scripts) even with a volume price discount to `\$48` per script.
+
+### Exercise 9
+
+Less structured new-product methods—sales-force composites, live executive meetings, and uncalibrated buyer-intent questionnaires—often introduce predictable directional biases. Replace the code in that chunk so that it compares six regional outcomes (`actual_k`: `[24, 29, 25, 32, 27, 30]`) against four channels (`"Sales force (quota-linked)"`: `[18, 21, 19, 24, 20, 22]`, `"Executive meeting"`: `[34, 38, 35, 41, 36, 39]`, `"Customer survey (raw)"`: `[40, 44, 39, 46, 42, 45]`, and `"Delphi consensus"`: `[25, 28, 26, 31, 27, 29]`), computing `total_forecast_k`, `total_actual_k`, `mean_bias_k` (forecast minus actual), and `rmse_k` per `channel` sorted by `rmse_k`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-9
+#| echo: false
+learnr2::question(
+  "Less structured new-product methods—sales-force composites, live executive meetings, and uncalibrated buyer-intent questionnaires—often introduce predictable directional biases. Replace the code in that chunk so that it compares six regional outcomes (actual_k: [24, 29, 25, 32, 27, 30]) against four channels (\"Sales force (quota-linked)\": [18, 21, 19, 24, 20, 22], \"Executive meeting\": [34, 38, 35, 41, 36, 39], \"Customer survey (raw)\": [40, 44, 39, 46, 42, 45], and \"Delphi consensus\": [25, 28, 26, 31, 27, 29]), computing total_forecast_k, total_actual_k, mean_bias_k (forecast minus actual), and rmse_k per channel sorted by rmse_k. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-9-answer
+#| echo: true
+tibble(
+  channel = rep(
+    c(
+      "Sales force (quota-linked)", "Executive meeting",
+      "Customer survey (raw)", "Delphi consensus"
+    ),
+    each = 6
+  ),
+  region = rep(paste0("R", 1:6), times = 4),
+  forecast_k = c(
+    18, 21, 19, 24, 20, 22,
+    34, 38, 35, 41, 36, 39,
+    40, 44, 39, 46, 42, 45,
+    25, 28, 26, 31, 27, 29
+  ),
+  actual_k = rep(c(24, 29, 25, 32, 27, 30), times = 4)
+) |>
+  summarise(
+    total_forecast_k = sum(forecast_k),
+    total_actual_k = sum(actual_k),
+    mean_bias_k = mean(forecast_k - actual_k),
+    rmse_k = sqrt(mean((forecast_k - actual_k)^2)),
+    .by = channel
+  ) |>
+  arrange(rmse_k)
+```
+
+###
+
+Evaluating salespeople against their own numbers invites downward sandbagging (`-7.17` thousand per region, `124` vs `167` thousand total), group executive enthusiasm (`+9.33`) and stated purchase intentions (`+14.8`) overpredict actual buying, and independent Delphi aggregation (`RMSE = 0.913` thousand) keeps forecasters separated from quota politics.
+
+### Exercise 10
+
+Return to `PBS` and plot annual government expenditure (`cost_m`, in millions of Australian dollars) across complete calendar years `1992` through `2007`, showing one line for each combination of `Concession` and `Type`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-10
+#| echo: false
+learnr2::question(
+  "Return to PBS and plot annual government expenditure (cost_m, in millions of Australian dollars) across complete calendar years 1992 through 2007, showing one line for each combination of Concession and Type. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-10-answer
+#| echo: true
+#| fig-alt: "Line chart of annual Australian PBS expenditure in millions of dollars from 1992 to 2007 across four Concession and Type categories. Concessional Co-payments rises steeply from 764 million in 1992 to 3,394 million in 2007, while Concessional Safety net and General Co-payments reach roughly 1,117 million and 953 million and General Safety net stays near 208 million."
+PBS |>
+  group_by(Concession, Type) |>
+  index_by(Year = year(Month)) |>
+  summarise(cost_m = sum(Cost) / 1e6) |>
+  ungroup() |>
+  filter(Year >= 1992, Year <= 2007) |>
+  ggplot(aes(x = Year, y = cost_m, colour = Concession, linetype = Type)) +
+  geom_line(linewidth = 0.9)
+```
+
+###
+
+All four `PBS` categories grew substantially between `1992` (`\$1,273` million combined) and `2007` (`\$5,673` million combined), with `Concessional` `Co-payments` climbing from `\$764` million to `\$3,394` million and `General` `Co-payments` dipping noticeably in `2005` after a statutory co-payment increase shifted cost shares.
+
+### Exercise 11
+
+Improve the `PBS` annual expenditure plot so it stands on its own. Combine `Concession` and `Type` into a single clean legend series ordered from highest 2007 expenditure to lowest, add point markers along each line, format the y-axis with dollar signs and `"M"` suffixes (`\$1,000M`), and include a clear title, a subtitle noting the 4.5-fold budget expansion from `\$1,273M` to `\$5,673M` and the role of structured judgment for new listings and co-payment reforms, clean axis titles, and a source caption. Use a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-11
+#| echo: false
+learnr2::question(
+  "Improve the PBS annual expenditure plot so it stands on its own. Combine Concession and Type into a single clean legend series ordered from highest 2007 expenditure to lowest, add point markers along each line, format the y-axis with dollar signs and \"M\" suffixes ($1,000M), and include a clear title, a subtitle noting the 4.5-fold budget expansion from $1,273M to $5,673M and the role of structured judgment for new listings and co-payment reforms, clean axis titles, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-11-answer
+#| echo: true
+#| fig-alt: "Polished line-and-point chart of annual PBS subsidy expenditure from 1992 to 2007 across four beneficiary-payment categories. Total annual expenditure expanded 4.5-fold from 1,273 million Australian dollars in 1992 to 5,673 million in 2007, led by Concessional Co-payments (3,394 million), Concessional Safety net (1,117 million), General Co-payments (953 million), and General Safety net (208 million)."
+PBS |>
+  group_by(Concession, Type) |>
+  index_by(Year = year(Month)) |>
+  summarise(cost_m = sum(Cost) / 1e6) |>
+  ungroup() |>
+  filter(Year >= 1992, Year <= 2007) |>
+  mutate(
+    category = fct_reorder(paste(Concession, Type, sep = " — "), -cost_m, .fun = last)
+  ) |>
+  ggplot(aes(x = Year, y = cost_m, colour = category)) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 1.8) +
+  scale_x_continuous(breaks = seq(1992, 2007, by = 3)) +
+  scale_y_continuous(labels = label_dollar(suffix = "M")) +
+  theme_minimal() +
+  labs(
+    title = "Australian PBS Subsidy Expenditure by Beneficiary Category, 1992–2007",
+    subtitle = "Annual outlays grew 4.5-fold ($1,273M to $5,673M), driven by new drug listings and co-payment policy shifts",
+    x = "Calendar Year",
+    y = "Annual Government Expenditure (AUD)",
+    colour = "PBS Category",
+    caption = "Source: Medicare Australia Pharmaceutical Benefits Scheme, tsibbledata::PBS (84 ATC2 groups)"
+  )
+```
+
+###
+
+When Hyndman audited this `PBS` workflow, structured applicant guidelines and two-stage reviews kept new-listing forecasts disciplined, whereas ad-hoc single-analyst policy-impact estimates lacked written assumptions and one-year post-implementation audits.
+
+### Exercise 12
+
+Commit and push all your work so far with an informative commit message:
+
+```default
+Structured judgment and PBS new-listing workflows
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: structured-judgment-and-new-product-launches-12
+#| echo: false
+learnr2::question(
+  "Commit and push all your work so far with an informative commit message: Structured judgment and PBS new-listing workflows In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+a4c91e2 Structured judgment and PBS new-listing workflows
+7b30d18 Initial setup and gitignore
+```
+
+###
+
+Structured checklists, anonymous multi-round feedback, and explicit accountability rules turn subjective domain knowledge into an auditable forecasting asset whenever historical series do not yet exist.
+
+## Judgmental Adjustments to Statistical Forecasts
+
+When historical time series exist, practitioners frequently tweak statistical model outputs by hand. Empirical research and Australia's Tourism Forecasting Committee experience reveal a sharp asymmetry: routine small tweaks—often positive nudges motivated by psychological ownership or misreading noise—degrade accuracy, whereas large, documented overrides reserved for major external events outside the statistical model improve it.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that aggregates quarterly `tourism` data into annual national domestic `Trips` (`1998` through `2017`, in thousands), assigns each year to `"1998-2007 (pre-forecast)"`, `"2008-2011 (committee review)"`, or `"2012-2017 (later recovery)"`, and computes `years`, `mean_trips`, `min_trips`, and `max_trips` for each `era`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that aggregates quarterly tourism data into annual national domestic Trips (1998 through 2017, in thousands), assigns each year to \"1998-2007 (pre-forecast)\", \"2008-2011 (committee review)\", or \"2012-2017 (later recovery)\", and computes years, mean_trips, min_trips, and max_trips for each era. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-1-answer
+#| echo: true
+tourism |>
+  index_by(Year = year(Quarter)) |>
+  summarise(Trips = sum(Trips)) |>
+  as_tibble() |>
+  mutate(
+    era = case_when(
+      Year <= 2007 ~ "1998-2007 (pre-forecast)",
+      Year <= 2011 ~ "2008-2011 (committee review)",
+      TRUE ~ "2012-2017 (later recovery)"
+    )
+  ) |>
+  summarise(
+    years = n(),
+    mean_trips = mean(Trips),
+    min_trips = min(Trips),
+    max_trips = max(Trips),
+    .by = era
+  )
+```
+
+###
+
+Australian domestic overnight trips stayed nearly flat from `1998` to `2007` (`mean = 83,853` thousand), dipped to `79,175` thousand (`min = 76,447` in `2009`) during the `2008–2011` window examined in Section 6.7's Tourism Forecasting Committee study, and only expanded to `94,828` thousand after `2012`.
+
+### Exercise 2
+
+Replace the code in that chunk so that it aggregates annual national `Trips` from `tourism`, filters to the `1998–2007` training decade, fits three statistical models—exponential smoothing (`ets_model`), random walk with drift (`drift_model`), and sample mean (`mean_model`)—and generates 4-year forecasts (`2008` through `2011`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it aggregates annual national Trips from tourism, filters to the 1998–2007 training decade, fits three statistical models—exponential smoothing (ets_model), random walk with drift (drift_model), and sample mean (mean_model)—and generates 4-year forecasts (2008 through 2011). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-2-answer
+#| echo: true
+tourism |>
+  index_by(Year = year(Quarter)) |>
+  summarise(Trips = sum(Trips)) |>
+  filter(Year <= 2007) |>
+  model(
+    ets_model = ETS(Trips),
+    drift_model = RW(Trips ~ drift()),
+    mean_model = MEAN(Trips)
+  ) |>
+  forecast(h = 4)
+```
+
+###
+
+Because `1998–2007` domestic travel showed no upward trend (`84,162` thousand in `1998` vs `83,563` thousand in `2007`), automatic `ETS(A,N,N)` and `MEAN` both forecast a flat `83,853` thousand trips per year while `drift_model` projects a slight downward slope.
+
+### Exercise 3
+
+Replace the code in that chunk so that it evaluates out-of-sample `RMSE`, `MAE`, `ME`, and `MAPE` for `ets_model`, `drift_model`, and `mean_model` over `2008–2011` against the observed annual `tourism` series. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it evaluates out-of-sample RMSE, MAE, ME, and MAPE for ets_model, drift_model, and mean_model over 2008–2011 against the observed annual tourism series. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-3-answer
+#| echo: true
+aus_annual <- tourism |>
+  index_by(Year = year(Quarter)) |>
+  summarise(Trips = sum(Trips))
+
+aus_annual |>
+  filter(Year <= 2007) |>
+  model(
+    ets_model = ETS(Trips),
+    drift_model = RW(Trips ~ drift()),
+    mean_model = MEAN(Trips)
+  ) |>
+  forecast(h = 4) |>
+  accuracy(aus_annual |> filter(Year <= 2011)) |>
+  select(.model, RMSE, MAE, ME, MAPE)
+```
+
+###
+
+Unadjusted statistical models stayed within `5.39%` (`drift_model`, `RMSE = 4,642` thousand) and `5.97%` (`ets_model` and `mean_model`, `RMSE = 5,055` thousand) of realized `2008–2011` domestic travel despite the global financial downturn (`ME = -4,678` thousand in `fable`'s actual-minus-forecast convention).
+
+### Exercise 4
+
+In Tourism Australia's biannual workflow, internal statistical forecasts underwent two consensus-meeting adjustment rounds—first by a technical committee and then by senior industry and government stakeholders. Replace the code in that chunk so that it joins the `2008–2011` `ets_model` point forecast (`statistical_ets`) with observed `Trips` and constructs two optimistic consensus paths: `round1_technical = statistical_ets * (1 + 0.015 * (Year - 2007))` and `round2_committee = statistical_ets * (1 + 0.035 * (Year - 2007))`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-4
+#| echo: false
+learnr2::question(
+  "In Tourism Australia's biannual workflow, internal statistical forecasts underwent two consensus-meeting adjustment rounds—first by a technical committee and then by senior industry and government stakeholders. Replace the code in that chunk so that it joins the 2008–2011 ets_model point forecast (statistical_ets) with observed Trips and constructs two optimistic consensus paths: round1_technical = statistical_ets * (1 + 0.015 * (Year - 2007)) and round2_committee = statistical_ets * (1 + 0.035 * (Year - 2007)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-4-answer
+#| echo: true
+aus_annual <- tourism |>
+  index_by(Year = year(Quarter)) |>
+  summarise(Trips = sum(Trips))
+
+aus_annual |>
+  filter(Year <= 2007) |>
+  model(ets_model = ETS(Trips)) |>
+  forecast(h = 4) |>
+  as_tibble() |>
+  select(Year, statistical_ets = .mean) |>
+  left_join(as_tibble(aus_annual), by = "Year") |>
+  mutate(
+    round1_technical = statistical_ets * (1 + 0.015 * (Year - 2007)),
+    round2_committee = statistical_ets * (1 + 0.035 * (Year - 2007))
+  )
+```
+
+###
+
+While observed domestic trips dipped to `76,447` thousand in `2009` and stood at `81,212` thousand in `2011`, compounding consensus optimism pushed `round1_technical` to `88,884` thousand and `round2_committee` to `95,593` thousand by `2011`—mirroring the upward long-run bias documented by Athanasopoulos and Hyndman.
+
+### Exercise 5
+
+Replace the code in that chunk so that it pivots `statistical_ets`, `round1_technical`, and `round2_committee` to long format (`forecast_source` and `forecast_trips`) and summarizes `mean_bias` (forecast minus actual), `mae`, `rmse`, and percentage error `mape` across `2008–2011`, sorted by `rmse`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it pivots statistical_ets, round1_technical, and round2_committee to long format (forecast_source and forecast_trips) and summarizes mean_bias (forecast minus actual), mae, rmse, and percentage error mape across 2008–2011, sorted by rmse. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-5-answer
+#| echo: true
+aus_annual <- tourism |>
+  index_by(Year = year(Quarter)) |>
+  summarise(Trips = sum(Trips))
+
+aus_annual |>
+  filter(Year <= 2007) |>
+  model(ets_model = ETS(Trips)) |>
+  forecast(h = 4) |>
+  as_tibble() |>
+  select(Year, statistical_ets = .mean) |>
+  left_join(as_tibble(aus_annual), by = "Year") |>
+  mutate(
+    round1_technical = statistical_ets * (1 + 0.015 * (Year - 2007)),
+    round2_committee = statistical_ets * (1 + 0.035 * (Year - 2007))
+  ) |>
+  pivot_longer(
+    c(statistical_ets, round1_technical, round2_committee),
+    names_to = "forecast_source",
+    values_to = "forecast_trips"
+  ) |>
+  summarise(
+    mean_bias = mean(forecast_trips - Trips),
+    mae = mean(abs(forecast_trips - Trips)),
+    rmse = sqrt(mean((forecast_trips - Trips)^2)),
+    mape = mean(abs(forecast_trips - Trips) / Trips) * 100,
+    .by = forecast_source
+  ) |>
+  arrange(rmse)
+```
+
+###
+
+Each consensus round worsened accuracy: `RMSE` jumped from `5,055` thousand (`MAPE = 5.97%`) for unadjusted `statistical_ets` to `8,110` thousand (`MAPE = 9.94%`) after `round1_technical` and `12,502` thousand (`MAPE = 15.2%`) after `round2_committee` as industry participants blurred promotional growth aspirations with unbiased forecasts.
+
+### Exercise 6
+
+Now examine quarterly `tourism` disaggregated by `Purpose` (`Business`, `Holiday`, `Other`, `Visiting`). Replace the code in that chunk so that it sums quarterly `Trips` by `Purpose`, fits a seasonal naive baseline on quarters up to `2007 Q4`, forecasts `4 years` (`2008 Q1` through `2011 Q4`), joins observed `Trips`, and computes `me` (`stat_fc - Trips`), `mae`, and `rmse` per `Purpose` sorted by `rmse` descending. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-6
+#| echo: false
+learnr2::question(
+  "Now examine quarterly tourism disaggregated by Purpose (Business, Holiday, Other, Visiting). Replace the code in that chunk so that it sums quarterly Trips by Purpose, fits a seasonal naive baseline on quarters up to 2007 Q4, forecasts 4 years (2008 Q1 through 2011 Q4), joins observed Trips, and computes me (stat_fc - Trips), mae, and rmse per Purpose sorted by rmse descending. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-6-answer
+#| echo: true
+purp_qtr <- tourism |>
+  group_by(Purpose) |>
+  summarise(Trips = sum(Trips)) |>
+  ungroup()
+
+purp_qtr |>
+  filter(Quarter <= yearquarter("2007 Q4")) |>
+  model(snaive = SNAIVE(Trips)) |>
+  forecast(h = "4 years") |>
+  as_tibble() |>
+  select(Purpose, Quarter, stat_fc = .mean) |>
+  left_join(as_tibble(purp_qtr), by = c("Purpose", "Quarter")) |>
+  summarise(
+    me = mean(stat_fc - Trips),
+    mae = mean(abs(stat_fc - Trips)),
+    rmse = sqrt(mean((stat_fc - Trips)^2)),
+    .by = Purpose
+  ) |>
+  arrange(desc(rmse))
+```
+
+###
+
+Seasonal naive baselines already capture repeating quarterly holiday peaks cleanly (`RMSE = 613` thousand on `Holiday`, `579` on `Visiting`, `451` on `Business`, and `115` on `Other`), leaving positive overprediction (`me` between `289` and `431` thousand on the three major purposes) during the 2008–2009 slowdown.
+
+### Exercise 7
+
+Test Section 6.7's core empirical rule across those 64 quarterly `Purpose` forecasts (`2008 Q1` through `2011 Q4`). Replace the code in that chunk so that, with random seed `6`, it compares four strategies: unadjusted `stat_fc`, `small_optimistic_adj` (multiplying `stat_fc` by random uniform draws between `1.03` and `1.07`), `noise_chasing_adj` (adding normal perturbations with mean `250` and SD `900` to mimic chasing illusory patterns in noise), and `large_informed_adj` (applying a `0.90` multiplier strictly in `2009` to `Holiday` and `Business` for the known recession shock while leaving all other cells untouched), summarizing `me` (forecast minus actual), `mae`, and `rmse` sorted by `rmse`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-7
+#| echo: false
+learnr2::question(
+  "Test Section 6.7's core empirical rule across those 64 quarterly Purpose forecasts (2008 Q1 through 2011 Q4). Replace the code in that chunk so that, with random seed 6, it compares four strategies: unadjusted stat_fc, small_optimistic_adj (multiplying stat_fc by random uniform draws between 1.03 and 1.07), noise_chasing_adj (adding normal perturbations with mean 250 and SD 900 to mimic chasing illusory patterns in noise), and large_informed_adj (applying a 0.90 multiplier strictly in 2009 to Holiday and Business for the known recession shock while leaving all other cells untouched), summarizing me (forecast minus actual), mae, and rmse sorted by rmse. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-7-answer
+#| echo: true
+set.seed(6)
+
+purp_qtr <- tourism |>
+  group_by(Purpose) |>
+  summarise(Trips = sum(Trips)) |>
+  ungroup()
+
+purp_qtr |>
+  filter(Quarter <= yearquarter("2007 Q4")) |>
+  model(snaive = SNAIVE(Trips)) |>
+  forecast(h = "4 years") |>
+  as_tibble() |>
+  select(Purpose, Quarter, stat_fc = .mean) |>
+  left_join(as_tibble(purp_qtr), by = c("Purpose", "Quarter")) |>
+  mutate(
+    small_optimistic_adj = stat_fc * runif(n(), 1.03, 1.07),
+    noise_chasing_adj = stat_fc + rnorm(n(), mean = 250, sd = 900),
+    large_informed_adj = if_else(
+      year(Quarter) == 2009 & Purpose %in% c("Holiday", "Business"),
+      stat_fc * 0.90,
+      stat_fc
+    )
+  ) |>
+  pivot_longer(
+    c(stat_fc, small_optimistic_adj, noise_chasing_adj, large_informed_adj),
+    names_to = "strategy",
+    values_to = "pred"
+  ) |>
+  summarise(
+    me = mean(pred - Trips),
+    mae = mean(abs(pred - Trips)),
+    rmse = sqrt(mean((pred - Trips)^2)),
+    .by = strategy
+  ) |>
+  arrange(rmse)
+```
+
+###
+
+Selective `large_informed_adj` cuts overall `RMSE` from `482` to `453` thousand (`MAE` from `370` to `342`), whereas routine `3%–7%` upward tweaks inflate `RMSE` by `53%` (`739` thousand) and `noise_chasing_adj` more than doubles `RMSE` (`1,062` thousand).
+
+### Exercise 8
+
+Requiring written justification and blocking minor tweaks prevents "ownership" meddling while preserving genuine event intelligence. Replace the code in that chunk so that it evaluates an 8-item audit table where `stat_fc` equals `1000`, `proposed_pct` is `[2.0, 3.5, -2.5, 4.0, 3.0, 2.5, -12.0, 15.0]`, `documented_event` is `[FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE]`, and `actual` is `[995, 990, 1005, 985, 992, 998, 875, 1160]`, comparing `RMSE` across unadjusted `stat_fc`, unfiltered `all_adjusted_fc` (`stat_fc * (1 + proposed_pct / 100)`), and `gated_fc` (accepting the adjustment only when `documented_event` is true and absolute `proposed_pct` is at least `10`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-8
+#| echo: false
+learnr2::question(
+  "Requiring written justification and blocking minor tweaks prevents \"ownership\" meddling while preserving genuine event intelligence. Replace the code in that chunk so that it evaluates an 8-item audit table where stat_fc equals 1000, proposed_pct is [2.0, 3.5, -2.5, 4.0, 3.0, 2.5, -12.0, 15.0], documented_event is [FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE], and actual is [995, 990, 1005, 985, 992, 998, 875, 1160], comparing RMSE across unadjusted stat_fc, unfiltered all_adjusted_fc (stat_fc * (1 + proposed_pct / 100)), and gated_fc (accepting the adjustment only when documented_event is true and absolute proposed_pct is at least 10). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-8-answer
+#| echo: true
+tibble(
+  item = 1:8,
+  stat_fc = 1000,
+  proposed_pct = c(2.0, 3.5, -2.5, 4.0, 3.0, 2.5, -12.0, 15.0),
+  documented_event = c(FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE),
+  actual = c(995, 990, 1005, 985, 992, 998, 875, 1160)
+) |>
+  mutate(
+    all_adjusted_fc = stat_fc * (1 + proposed_pct / 100),
+    gated_fc = if_else(documented_event & abs(proposed_pct) >= 10, all_adjusted_fc, stat_fc)
+  ) |>
+  summarise(
+    rmse_unadjusted = sqrt(mean((stat_fc - actual)^2)),
+    rmse_all_adjusted = sqrt(mean((all_adjusted_fc - actual)^2)),
+    rmse_gated = sqrt(mean((gated_fc - actual)^2))
+  )
+```
+
+###
+
+Unadjusted `stat_fc` suffers on the two promotion/shock quarters (`RMSE = 72.2`) while unfiltered overrides introduce needless errors across the six routine quarters (`RMSE = 33.3`), whereas gating overrides behind written event justification and a `10%` threshold drops `RMSE` to `8.43`.
+
+### Exercise 9
+
+When a review panel meets in person all day, reviewer fatigue steadily reduces attention on items scheduled late in the session. Replace the code in that chunk so that it creates an 8-slot agenda table (`agenda_slot` `1` through `8`, `items_reviewed` equal to `15` per slot, `adjustments_made` `[12, 11, 9, 7, 5, 4, 2, 1]`, and `mean_abs_pct_adj` `[8.4, 7.6, 6.5, 5.1, 3.8, 3.1, 1.9, 1.2]`), groups slots `1–4` into `"Early slots (1-4)"` and slots `5–8` into `"Late slots (5-8)"`, and computes `total_adjusted`, `mean_adj_rate`, and `mean_pct_size` for each `session_half`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-9
+#| echo: false
+learnr2::question(
+  "When a review panel meets in person all day, reviewer fatigue steadily reduces attention on items scheduled late in the session. Replace the code in that chunk so that it creates an 8-slot agenda table (agenda_slot 1 through 8, items_reviewed equal to 15 per slot, adjustments_made [12, 11, 9, 7, 5, 4, 2, 1], and mean_abs_pct_adj [8.4, 7.6, 6.5, 5.1, 3.8, 3.1, 1.9, 1.2]), groups slots 1–4 into \"Early slots (1-4)\" and slots 5–8 into \"Late slots (5-8)\", and computes total_adjusted, mean_adj_rate, and mean_pct_size for each session_half. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-9-answer
+#| echo: true
+tibble(
+  agenda_slot = 1:8,
+  items_reviewed = rep(15, 8),
+  adjustments_made = c(12, 11, 9, 7, 5, 4, 2, 1),
+  mean_abs_pct_adj = c(8.4, 7.6, 6.5, 5.1, 3.8, 3.1, 1.9, 1.2)
+) |>
+  mutate(
+    session_half = if_else(agenda_slot <= 4, "Early slots (1-4)", "Late slots (5-8)"),
+    adj_rate = adjustments_made / items_reviewed
+  ) |>
+  summarise(
+    total_adjusted = sum(adjustments_made),
+    mean_adj_rate = mean(adj_rate),
+    mean_pct_size = mean(mean_abs_pct_adj),
+    .by = session_half
+  )
+```
+
+###
+
+Panelists modify `65.0%` of early-session series (`39` of `60`, averaging `6.9%` in size) versus only `20.0%` of late-session series (`12` of `60`, averaging `2.5%`), demonstrating why critical markets or flagship products must be scheduled first whenever live review meetings cannot be replaced by asynchronous Delphi rounds.
+
+### Exercise 10
+
+Return to annual Australian domestic `tourism` (`1998` through `2013`) and plot observed `Trips` alongside the `2008–2011` `Statistical ETS`, `Round 1 Technical`, and `Round 2 Committee` forecast lines from Exercise 4. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-10
+#| echo: false
+learnr2::question(
+  "Return to annual Australian domestic tourism (1998 through 2013) and plot observed Trips alongside the 2008–2011 Statistical ETS, Round 1 Technical, and Round 2 Committee forecast lines from Exercise 4. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-10-answer
+#| echo: true
+#| fig-alt: "Line chart comparing observed annual Australian domestic overnight trips from 1998 to 2013 against three 2008 to 2011 forecast paths. Observed trips dip to 76,447 thousand in 2009 before returning near 84,692 thousand in 2013, while Statistical ETS stays flat at 83,853 thousand and Round 1 Technical and Round 2 Committee climb optimistically to 88,884 and 95,593 thousand."
+aus_annual <- tourism |>
+  index_by(Year = year(Quarter)) |>
+  summarise(Trips = sum(Trips))
+
+fc_paths <- aus_annual |>
+  filter(Year <= 2007) |>
+  model(ets_model = ETS(Trips)) |>
+  forecast(h = 4) |>
+  as_tibble() |>
+  transmute(
+    Year,
+    `Statistical ETS` = .mean,
+    `Round 1 Technical` = .mean * (1 + 0.015 * (Year - 2007)),
+    `Round 2 Committee` = .mean * (1 + 0.035 * (Year - 2007))
+  ) |>
+  pivot_longer(-Year, names_to = "series", values_to = "Trips")
+
+bind_rows(
+  aus_annual |> filter(Year <= 2013) |> as_tibble() |> mutate(series = "Observed Trips"),
+  fc_paths
+) |>
+  ggplot(aes(x = Year, y = Trips, colour = series)) +
+  geom_line(linewidth = 0.9)
+```
+
+###
+
+Plotting `2008–2011` forecasts against realized domestic travel makes the divergence unmistakable: whereas `Statistical ETS` (`83,853` thousand) tracked the historical plateau, two rounds of committee optimism climbed away from observed travel right as `2009` trips fell to `76,447` thousand.
+
+### Exercise 11
+
+Improve the Australian domestic tourism forecast comparison plot. Connect each `2008–2011` forecast trajectory cleanly from the `2007` observed value (`83,563` thousand) so forecast fans originate at the forecast origin, mark the `2007` cutoff with a dashed vertical line, distinguish `Observed Trips` with a solid line and forecast paths with dashed lines and points, format the y-axis with commas, and add an informative title, subtitle citing the `RMSE` rise from `5,055` thousand (`ETS`) to `12,502` thousand (`Round 2 Committee`), clean labels, and a source caption. Use a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-11
+#| echo: false
+learnr2::question(
+  "Improve the Australian domestic tourism forecast comparison plot. Connect each 2008–2011 forecast trajectory cleanly from the 2007 observed value (83,563 thousand) so forecast fans originate at the forecast origin, mark the 2007 cutoff with a dashed vertical line, distinguish Observed Trips with a solid line and forecast paths with dashed lines and points, format the y-axis with commas, and add an informative title, subtitle citing the RMSE rise from 5,055 thousand (ETS) to 12,502 thousand (Round 2 Committee), clean labels, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-11-answer
+#| echo: true
+#| fig-alt: "Polished time-series chart of observed Australian domestic overnight trips (1998–2013) versus unadjusted Statistical ETS and two consensus-adjusted forecast paths originating in 2007 for 2008–2011. Unadjusted ETS stays flat at 83,853 thousand (RMSE 5,055 thousand), whereas Round 1 Technical and Round 2 Committee climb to 88,884 and 95,593 thousand (RMSE 12,502 thousand) while actual trips dip to 76,447 thousand in 2009."
+aus_annual <- tourism |>
+  index_by(Year = year(Quarter)) |>
+  summarise(Trips = sum(Trips))
+
+origin_2007 <- aus_annual |>
+  as_tibble() |>
+  filter(Year == 2007)
+
+fc_paths <- aus_annual |>
+  filter(Year <= 2007) |>
+  model(ets_model = ETS(Trips)) |>
+  forecast(h = 4) |>
+  as_tibble() |>
+  transmute(
+    Year,
+    `Statistical ETS` = .mean,
+    `Round 1 Technical` = .mean * (1 + 0.015 * (Year - 2007)),
+    `Round 2 Committee` = .mean * (1 + 0.035 * (Year - 2007))
+  ) |>
+  pivot_longer(-Year, names_to = "series", values_to = "Trips") |>
+  bind_rows(
+    expand_grid(
+      origin_2007,
+      series = c("Statistical ETS", "Round 1 Technical", "Round 2 Committee")
+    )
+  ) |>
+  arrange(series, Year)
+
+plot_df <- bind_rows(
+  aus_annual |>
+    filter(Year <= 2013) |>
+    as_tibble() |>
+    mutate(series = "Observed Trips", kind = "Observed"),
+  fc_paths |> mutate(kind = "Forecast")
+) |>
+  mutate(
+    series = factor(
+      series,
+      levels = c(
+        "Observed Trips", "Statistical ETS",
+        "Round 1 Technical", "Round 2 Committee"
+      )
+    )
+  )
+
+ggplot(plot_df, aes(x = Year, y = Trips, colour = series, linetype = kind)) +
+  geom_vline(xintercept = 2007, linetype = "dotted", colour = "grey45") +
+  geom_line(linewidth = 0.95) +
+  geom_point(size = 1.8) +
+  scale_x_continuous(breaks = seq(1998, 2013, by = 3)) +
+  scale_y_continuous(labels = label_comma()) +
+  scale_linetype_manual(values = c(Observed = "solid", Forecast = "dashed"), guide = "none") +
+  theme_minimal() +
+  labs(
+    title = "Australian Domestic Overnight Trips vs. Consensus Forecast Adjustments",
+    subtitle = "Optimistic overrides raised 2008–2011 RMSE from 5,055k (Statistical ETS) to 12,502k (Round 2 Committee)",
+    x = "Year (Forecast Origin = 2007)",
+    y = "Annual Domestic Overnight Trips (Thousands)",
+    colour = "Trajectory",
+    caption = "Source: Tourism Research Australia National Visitor Survey, tsibble::tourism (1998–2013)"
+  )
+```
+
+###
+
+Separating statistical forecast production from industry target-setting—and restricting overrides to large, written, evidence-backed shocks—prevents committee enthusiasm from eroding baseline model accuracy.
+
+### Exercise 12
+
+Commit and push all your work with an informative commit message:
+
+```default
+Evaluate judgmental forecast adjustments on Australian tourism
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: judgmental-adjustments-to-statistical-forecasts-12
+#| echo: false
+learnr2::question(
+  "Commit and push all your work with an informative commit message: Evaluate judgmental forecast adjustments on Australian tourism In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+f19c83b Evaluate judgmental forecast adjustments on Australian tourism
+a4c91e2 Structured judgment and PBS new-listing workflows
+7b30d18 Initial setup and gitignore
+```
+
+###
+
+Statistical models extract recurring historical patterns reliably, while disciplined judgment adds value precisely when documented domain events lie outside past observations.
+
+## Summary
+
+This tutorial covered [Chapter 6: Judgmental Forecasts](https://otexts.com/fpp3/judgmental.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You have learned how cognitive biases such as anchoring, wishful thinking, and target confusion undermine unstructured judgment, how Delphi panels, similarity-weighted analogies, and scenario ranges structure new-product and policy forecasts on series like `PBS`, and why overrides to statistical models on `tourism` should be restricted to large, documented external events.
+
+For a comprehensive synthesis of empirical findings on human judgment in forecasting, read Lawrence, Goodwin, O'Connor, and Önkal's 2006 survey "[Judgmental Forecasting: A Review of Progress Over the Last 25 Years](https://doi.org/10.1016/j.ijforecast.2006.03.007)" in the *International Journal of Forecasting*. For the Australian tourism case study comparing committee forecasts against statistical models, see Athanasopoulos and Hyndman's 2008 paper "[Modelling and Forecasting Australian Domestic Tourism](https://doi.org/10.1016/j.tourman.2007.04.009)" and the practitioner articles in [*Foresight: The International Journal of Applied Forecasting*](https://forecasters.org/publications/foresight/).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/judgmental-forecasts/blob/main/analysis.qmd`.
+
+###
+
+Your repository now pairs a 16-year `PBS` category expenditure analysis with an out-of-sample evaluation of statistical versus consensus-adjusted Australian tourism forecasts.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/judgmental-forecasts/`.
+
+###
+
+Combining reproducible statistical baselines with structured, documented expert protocols prepares you for Chapter 7, where external predictors enter formal time series regression models directly.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "judgmental-forecasts")
+```

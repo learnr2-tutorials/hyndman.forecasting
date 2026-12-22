@@ -1,0 +1,1101 @@
+---
+title: "Exponential Smoothing"
+subtitle: "Weighted level, linear and damped trend, Holt-Winters seasonality, and innovations state space ETS models."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 8
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(fpp3)
+library(broom)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 8: Exponential Smoothing](https://otexts.com/fpp3/exponential-smoothing.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn how to build exponentially weighted level, linear trend, damped trend, and Holt-Winters seasonal smoothers, formulate single-source-of-error `ETS` state space models, select specifications via `AICc`, and evaluate multi-step prediction intervals.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `exponential-smoothing`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Exponential Smoothing"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named exponential-smoothing. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Exponential Smoothing\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Benchmark forecasters sit at opposite extremes: a sample mean assigns identical weight $1/T$ to every historical period, whereas a naive walk puts 100% of its weight on the latest observation $y_T$. Exponential smoothing bridges that gap by geometrically shrinking weights on older data.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[fpp3](https://cran.r-project.org/package=fpp3)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, fpp3, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fpp3)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **fpp3** automatically attaches **[tsibble](https://tsibble.tidyverts.org/)**, **[tsibbledata](https://tsibbledata.tidyverts.org/)**, **[feasts](https://feasts.tidyverts.org/)**, and **[fable](https://fable.tidyverts.org/)**, providing the state-space modeling engine alongside `global_economy`, `tourism`, and `pedestrian`.
+
+## Level and Trend Smoothing
+
+Non-seasonal exponential smoothers track an evolving series level $\ell_t$ and, when sustained upward or downward movement is present, a local slope $b_t$ that either continues linearly or dampens geometrically via $0 < \phi < 1$. This section applies simple, linear, and damped smoothers to `global_economy` and `WWWusage`.
+
+### Exercise 1
+
+Add a chunk to `analysis.qmd` that constructs a table for lags `0` through `5` showing the observation weights $\alpha (1 - \alpha)^j$ under simple exponential smoothing for `alpha_0.2` ($\alpha = 0.2$), `alpha_0.5` ($\alpha = 0.5$), and `alpha_0.8` ($\alpha = 0.8$). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: level-and-trend-smoothing-1
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that constructs a table for lags 0 through 5 showing the observation weights alpha * (1 - alpha)^j under simple exponential smoothing for alpha_0.2 (alpha = 0.2), alpha_0.5 (alpha = 0.5), and alpha_0.8 (alpha = 0.8). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: level-and-trend-smoothing-1-answer
+#| echo: true
+tibble(lag = 0:5) |>
+  mutate(
+    alpha_0.2 = 0.2 * (1 - 0.2)^lag,
+    alpha_0.5 = 0.5 * (1 - 0.5)^lag,
+    alpha_0.8 = 0.8 * (1 - 0.8)^lag
+  )
+```
+
+###
+
+At `lag = 0`, the weight on $y_T$ equals $\alpha$ itself (`0.200`, `0.500`, and `0.800`), while five steps back (`lag = 5`) the weight under $\alpha = 0.8$ plunges to `0.000256` versus `0.0655` under $\alpha = 0.2$. Values of $\alpha$ near `1` react briskly to fresh shifts, whereas small $\alpha$ averages across a long memory.
+
+### Exercise 2
+
+Replace the code in that chunk so that it filters `global_economy` to `"Algeria"` and summarizes annual `Exports` (percent of GDP) by observation count `n_years`, `min_yr`, `max_yr`, sample mean `mean_exp`, minimum `min_exp`, maximum `max_exp`, and the final observation `last_exp`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: level-and-trend-smoothing-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it filters global_economy to \"Algeria\" and summarizes annual Exports (percent of GDP) by observation count n_years, min_yr, max_yr, sample mean mean_exp, minimum min_exp, maximum max_exp, and the final observation last_exp. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: level-and-trend-smoothing-2-answer
+#| echo: true
+global_economy |>
+  filter(Country == "Algeria") |>
+  as_tibble() |>
+  summarise(
+    n_years = n(),
+    min_yr = min(Year),
+    max_yr = max(Year),
+    mean_exp = mean(Exports),
+    min_exp = min(Exports),
+    max_exp = max(Exports),
+    last_exp = last(Exports)
+  )
+```
+
+###
+
+Across `58` annual observations (`1960`–`2017`), Algeria's export share wandered between `12.9%` and `48.8%` of GDP around a mean of `29.6%`, finishing at `22.6%` in `2017`. Because annual series lack sub-annual seasonality and this series exhibits wandering local levels rather than steady long-run growth, simple exponential smoothing is a natural candidate.
+
+### Exercise 3
+
+Replace the code in that chunk so that it fits simple exponential smoothing `ETS(A,N,N)`—additive error, no trend, and no seasonality—to Algeria's `Exports` in `global_economy` and extracts the tidy parameter table showing `alpha` and the initial level `l[0]`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: level-and-trend-smoothing-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits simple exponential smoothing ETS(A,N,N)—additive error, no trend, and no seasonality—to Algeria's Exports in global_economy and extracts the tidy parameter table showing alpha and the initial level l[0]. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: level-and-trend-smoothing-3-answer
+#| echo: true
+global_economy |>
+  filter(Country == "Algeria") |>
+  model(ses = ETS(Exports ~ error("A") + trend("N") + season("N"))) |>
+  tidy()
+```
+
+###
+
+Optimization estimates $\hat{\alpha} = 0.840$ and $\hat{\ell}_0 = 39.5$, updating each year's smoothed level via $\ell_t = 0.840\,y_t + 0.160\,\ell_{t-1}$. For Gaussian additive errors, maximizing the log-likelihood yields the exact same parameter estimates as minimizing the one-step sum of squared errors.
+
+### Exercise 4
+
+Replace the code in that chunk so that it fits simple exponential smoothing `ETS(A,N,N)`, a naive walk, and a sample-mean model to Algeria's `Exports`, then compares their training-set `RMSE`, `MAE`, and `MAPE` sorted by `RMSE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: level-and-trend-smoothing-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits simple exponential smoothing ETS(A,N,N), a naive walk, and a sample-mean model to Algeria's Exports, then compares their training-set RMSE, MAE, and MAPE sorted by RMSE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: level-and-trend-smoothing-4-answer
+#| echo: true
+global_economy |>
+  filter(Country == "Algeria") |>
+  model(
+    ses = ETS(Exports ~ error("A") + trend("N") + season("N")),
+    naive = NAIVE(Exports),
+    mean_mod = MEAN(Exports)
+  ) |>
+  accuracy() |>
+  select(.model, RMSE, MAE, MAPE) |>
+  arrange(RMSE)
+```
+
+###
+
+Simple exponential smoothing achieves the lowest in-sample error (`RMSE = 5.87`, `MAE = 4.00`, `MAPE = 15.1%`), slightly ahead of the naive walk (`RMSE = 5.98`) because $\hat{\alpha} = 0.840$ sits close to `1`, while dramatically outperforming the constant historical mean (`RMSE = 8.75`, `MAPE = 27.4%`).
+
+### Exercise 5
+
+Replace the code in that chunk so that it produces 5-year-ahead forecasts (`2018`–`2022`) from `ETS(A,N,N)` on Algeria's `Exports` and unpacks the `80%` and `95%` prediction intervals alongside `Year` and `.mean`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: level-and-trend-smoothing-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it produces 5-year-ahead forecasts (2018–2022) from ETS(A,N,N) on Algeria's Exports and unpacks the 80% and 95% prediction intervals alongside Year and .mean. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: level-and-trend-smoothing-5-answer
+#| echo: true
+global_economy |>
+  filter(Country == "Algeria") |>
+  model(ses = ETS(Exports ~ error("A") + trend("N") + season("N"))) |>
+  forecast(h = 5) |>
+  hilo(level = c(80, 95)) |>
+  unpack_hilo(c(`80%`, `95%`)) |>
+  as_tibble() |>
+  select(Year, .mean, `80%_lower`, `80%_upper`, `95%_lower`, `95%_upper`)
+```
+
+###
+
+Every point forecast stays flat at the final smoothed level $\hat{\ell}_{2017} = 22.4\%$ of GDP, yet the `95%` interval expands from `[10.7, 34.1]` in `2018` to `[-0.428, 45.3]` by `2022` because the `ETS(A,N,N)` forecast variance $\sigma_h^2 = \sigma^2 [1 + \alpha^2 (h - 1)]$ grows by $\hat{\sigma}^2 \hat{\alpha}^2 \approx 25.1$ each step ahead.
+
+### Exercise 6
+
+Now examine a strongly trending series by filtering `global_economy` to Australia (`Code == "AUS"`) and computing `Pop` as `Population` in millions. Replace the code in that chunk so that it fits Holt's linear trend model `ETS(A,A,N)` and an estimated damped trend model `ETS(A,Ad,N)` to `Pop` and displays their parameter estimates. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: level-and-trend-smoothing-6
+#| echo: false
+learnr2::question(
+  "Now examine a strongly trending series by filtering global_economy to Australia (Code == \"AUS\") and computing Pop as Population in millions. Replace the code in that chunk so that it fits Holt's linear trend model ETS(A,A,N) and an estimated damped trend model ETS(A,Ad,N) to Pop and displays their parameter estimates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: level-and-trend-smoothing-6-answer
+#| echo: true
+global_economy |>
+  filter(Code == "AUS") |>
+  mutate(Pop = Population / 1e6) |>
+  model(
+    linear = ETS(Pop ~ error("A") + trend("A") + season("N")),
+    damped_est = ETS(Pop ~ error("A") + trend("Ad") + season("N"))
+  ) |>
+  tidy()
+```
+
+###
+
+Holt's linear smoother sets $\hat{\alpha} = 1.000$ and $\hat{\beta} = 0.327$ starting from $\hat{\ell}_0 = 10.1$ million and $\hat{b}_0 = 0.222$ million per year, while the damped model hits **fable**'s upper constraint $\hat{\phi} = 0.980$ because Australia's population climbed persistently from `10.3` million in `1960` to `24.6` million in `2017`.
+
+### Exercise 7
+
+Replace the code in that chunk so that it forecasts Australian `Pop` `15` years ahead (`2018`–`2032`) under Holt's linear model `ETS(A,A,N)` and a damped trend model `ETS(A,Ad,N)` with fixed damping parameter `phi = 0.90`, displaying `.mean` side-by-side at `Year` values `2018`, `2025`, and `2032`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: level-and-trend-smoothing-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it forecasts Australian Pop 15 years ahead (2018–2032) under Holt's linear model ETS(A,A,N) and a damped trend model ETS(A,Ad,N) with fixed damping parameter phi = 0.90, displaying .mean side-by-side at Year values 2018, 2025, and 2032. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: level-and-trend-smoothing-7-answer
+#| echo: true
+global_economy |>
+  filter(Code == "AUS") |>
+  mutate(Pop = Population / 1e6) |>
+  model(
+    linear = ETS(Pop ~ error("A") + trend("A") + season("N")),
+    damped_90 = ETS(Pop ~ error("A") + trend("Ad", phi = 0.90) + season("N"))
+  ) |>
+  forecast(h = 15) |>
+  as_tibble() |>
+  filter(Year %in% c(2018, 2025, 2032)) |>
+  select(Year, .model, .mean) |>
+  pivot_wider(names_from = .model, values_from = .mean)
+```
+
+###
+
+One year out (`2018`), both methods agree almost identically (`25.0` vs `24.9` million), whereas by `2032` Holt's constant slope reaches `30.1` million while $\phi = 0.90$ bends toward its horizontal asymptote $\ell_T + \phi b_T / (1 - \phi)$ at `27.3` million.
+
+### Exercise 8
+
+Turn to the 100-minute server connection series `WWWusage` converted into a tsibble. Replace the code in that chunk so that it fits `ETS(A,N,N)`, `ETS(A,A,N)`, and `ETS(A,Ad,N)` to `value` and compares `sigma2`, `AIC`, `AICc`, and `BIC` sorted from lowest to highest `AICc`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: level-and-trend-smoothing-8
+#| echo: false
+learnr2::question(
+  "Turn to the 100-minute server connection series WWWusage converted into a tsibble. Replace the code in that chunk so that it fits ETS(A,N,N), ETS(A,A,N), and ETS(A,Ad,N) to value and compares sigma2, AIC, AICc, and BIC sorted from lowest to highest AICc. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: level-and-trend-smoothing-8-answer
+#| echo: true
+as_tsibble(WWWusage) |>
+  model(
+    ses = ETS(value ~ error("A") + trend("N") + season("N")),
+    linear = ETS(value ~ error("A") + trend("A") + season("N")),
+    damped = ETS(value ~ error("A") + trend("Ad") + season("N"))
+  ) |>
+  glance() |>
+  select(.model, sigma2, AIC, AICc, BIC) |>
+  arrange(AICc)
+```
+
+###
+
+Because internet connections surge and reverse direction several times across the 100 minutes, the damped trend model wins on every metric (`AICc = 719`, `BIC = 733`, `sigma2 = 12.2`), beating linear Holt (`AICc = 729`) and crushing trendless `ETS(A,N,N)` (`AICc = 817`, `sigma2 = 34.0`).
+
+### Exercise 9
+
+Replace the code in that chunk so that it fits `ETS(A,Ad,N)` to `WWWusage` as a tsibble, forecasts `10` minutes ahead, and displays `.mean` and the unpacked `95%` prediction bounds at minutes `101`, `105`, and `110`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: level-and-trend-smoothing-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits ETS(A,Ad,N) to WWWusage as a tsibble, forecasts 10 minutes ahead, and displays .mean and the unpacked 95% prediction bounds at minutes 101, 105, and 110. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: level-and-trend-smoothing-9-answer
+#| echo: true
+as_tsibble(WWWusage) |>
+  model(damped = ETS(value ~ error("A") + trend("Ad") + season("N"))) |>
+  forecast(h = 10) |>
+  hilo(level = 95) |>
+  unpack_hilo(`95%`) |>
+  as_tibble() |>
+  filter(index %in% c(101, 105, 110)) |>
+  select(index, .mean, `95%_lower`, `95%_upper`)
+```
+
+###
+
+Strong estimated damping ($\hat{\phi} = 0.815$) flattens the downward trajectory quickly from `218` users at minute `101` to `212` users by minute `110`, while rapid level and slope adaptation ($\hat{\alpha} = 1.000$, $\hat{\beta} = 0.997$) widens the `95%` interval from `[212, 225]` to `[136, 289]`.
+
+### Exercise 10
+
+Return to Australia's population in `global_economy` (`Code == "AUS"`, `Pop = Population / 1e6`) and plot the `1960`–`2017` historical series alongside 15-year point forecasts (`2018`–`2032`, with interval ribbons suppressed) from Holt's linear method `ETS(A,A,N)` and the damped trend method `ETS(A,Ad,N)` with `phi = 0.90`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: level-and-trend-smoothing-10
+#| echo: false
+learnr2::question(
+  "Return to Australia's population in global_economy (Code == \"AUS\", Pop = Population / 1e6) and plot the 1960–2017 historical series alongside 15-year point forecasts (2018–2032, with interval ribbons suppressed) from Holt's linear method ETS(A,A,N) and the damped trend method ETS(A,Ad,N) with phi = 0.90. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: level-and-trend-smoothing-10-answer
+#| echo: true
+#| fig-alt: "Line chart of Australia's annual population in millions from 1960 to 2017 with two 15-year point forecast curves through 2032. Historical population climbs steadily from 10.3 million to 24.6 million, after which Holt's linear trend continues straight to 30.1 million while the phi = 0.90 damped trend curves downward toward 27.3 million."
+aus_pop <- global_economy |>
+  filter(Code == "AUS") |>
+  mutate(Pop = Population / 1e6)
+
+aus_pop |>
+  model(
+    `Holt Linear` = ETS(Pop ~ error("A") + trend("A") + season("N")),
+    `Damped (phi = 0.90)` = ETS(Pop ~ error("A") + trend("Ad", phi = 0.90) + season("N"))
+  ) |>
+  forecast(h = 15) |>
+  autoplot(aus_pop, level = NULL)
+```
+
+###
+
+Extrapolating a constant linear slope works well over short horizons, whereas damping guards multi-year projections against runaway growth when real-world demographic or economic momentum eventually slows.
+
+### Exercise 11
+
+Polish the Australian population forecast comparison plot. Format the y-axis with `"M"` suffixes for millions, use crisp model labels `"Holt Linear Trend (A,A,N)"` and `"Damped Trend (phi = 0.90)"`, apply a minimal theme, and add a title, a subtitle contrasting the `30.1M` and `27.3M` projections for `2032`, human-readable axis and legend labels, and a source caption citing `global_economy` (`1960`–`2017`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: level-and-trend-smoothing-11
+#| echo: false
+learnr2::question(
+  "Polish the Australian population forecast comparison plot. Format the y-axis with \"M\" suffixes for millions, use crisp model labels \"Holt Linear Trend (A,A,N)\" and \"Damped Trend (phi = 0.90)\", apply a minimal theme, and add a title, a subtitle contrasting the 30.1M and 27.3M projections for 2032, human-readable axis and legend labels, and a source caption citing global_economy (1960–2017). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: level-and-trend-smoothing-11-answer
+#| echo: true
+#| fig-alt: "Polished line chart of Australian population from 1960 to 2017 in black with 2018–2032 forecast trajectories for Holt Linear Trend (A,A,N) and Damped Trend (phi = 0.90). Both forecasts start near 25.0M in 2018, then diverge to 30.1M under linear growth versus 27.3M under geometric trend damping by 2032."
+aus_pop <- global_economy |>
+  filter(Code == "AUS") |>
+  mutate(Pop = Population / 1e6)
+
+aus_pop |>
+  model(
+    `Holt Linear Trend (A,A,N)` = ETS(Pop ~ error("A") + trend("A") + season("N")),
+    `Damped Trend (phi = 0.90)` = ETS(Pop ~ error("A") + trend("Ad", phi = 0.90) + season("N"))
+  ) |>
+  forecast(h = 15) |>
+  autoplot(aus_pop, level = NULL, linewidth = 0.9) +
+  scale_y_continuous(labels = label_number(suffix = "M")) +
+  theme_minimal() +
+  labs(
+    title = "Australian Population Projections: Linear vs. Damped Exponential Smoothing",
+    subtitle = "By 2032, constant-slope extrapolation reaches 30.1M compared with 27.3M under phi = 0.90 damping",
+    x = "Year",
+    y = "Resident Population (Millions)",
+    colour = "Smoothing Method",
+    caption = "Source: World Bank national accounts via tsibbledata::global_economy (1960–2017)"
+  )
+```
+
+###
+
+Setting $0.80 \le \phi \le 0.98$ in automated forecasting pipelines preserves local trend responsiveness in the near term while preventing implausible multi-decade divergence.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare level, linear trend, and damped trend exponential smoothers
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: level-and-trend-smoothing-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare level, linear trend, and damped trend exponential smoothers In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+9c41b2e (HEAD -> main, origin/main) Compare level, linear trend, and damped trend exponential smoothers
+18c4d90 Initial commit
+```
+
+###
+
+Adding a seasonal state $s_t$ with period $m$ extends exponential smoothing to quarterly ($m = 4$), monthly ($m = 12$), and daily ($m = 7$) series whose seasonal swings either stay roughly constant in magnitude or scale with the level.
+
+## Seasonal and State Space Models
+
+Combining three trend choices (`N`, `A`, `Ad`) with three seasonal structures (`N`, `A`, `M`) yields nine smoothing algorithms, and pairing each with additive (`A`) or multiplicative (`M`) innovations defines `18` `ETS` state space models—`15` of which are numerically stable in practice. This section evaluates Holt-Winters seasonal specifications and automatic `ETS` selection on `tourism` and `pedestrian`.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that filters `tourism` to `"Holiday"` trips, aggregates total national `Trips` in millions (`sum` of `Trips` divided by `1e3`), and summarizes the quarterly series by count `n_qtrs`, `first_q`, `last_q`, minimum `min_trips`, and maximum `max_trips`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-and-state-space-models-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that filters tourism to \"Holiday\" trips, aggregates total national Trips in millions (sum of Trips divided by 1e3), and summarizes the quarterly series by count n_qtrs, first_q, last_q, minimum min_trips, and maximum max_trips. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-and-state-space-models-1-answer
+#| echo: true
+tourism |>
+  filter(Purpose == "Holiday") |>
+  summarise(Trips = sum(Trips) / 1e3) |>
+  as_tibble() |>
+  summarise(
+    n_qtrs = n(),
+    first_q = first(Quarter),
+    last_q = last(Quarter),
+    min_trips = min(Trips),
+    max_trips = max(Trips)
+  )
+```
+
+###
+
+Australia's national holiday series spans `80` quarters from `1998 Q1` through `2017 Q4` ($m = 4$), oscillating between winter troughs as low as `7.74` million overnight trips and southern-hemisphere summer `Q1` peaks up to `12.6` million.
+
+### Exercise 2
+
+Replace the code in that chunk so that it fits additive Holt-Winters `ETS(A,A,A)`, multiplicative Holt-Winters `ETS(M,A,M)`, damped multiplicative Holt-Winters `ETS(M,Ad,M)`, and automatic `AICc`-selected `ETS` to aggregated holiday `Trips`, then compares training `RMSE`, `MAE`, `MAPE`, and `MASE` sorted by `RMSE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-and-state-space-models-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits additive Holt-Winters ETS(A,A,A), multiplicative Holt-Winters ETS(M,A,M), damped multiplicative Holt-Winters ETS(M,Ad,M), and automatic AICc-selected ETS to aggregated holiday Trips, then compares training RMSE, MAE, MAPE, and MASE sorted by RMSE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-and-state-space-models-2-answer
+#| echo: true
+tourism |>
+  filter(Purpose == "Holiday") |>
+  summarise(Trips = sum(Trips) / 1e3) |>
+  model(
+    hw_add = ETS(Trips ~ error("A") + trend("A") + season("A")),
+    hw_mult = ETS(Trips ~ error("M") + trend("A") + season("M")),
+    hw_damped = ETS(Trips ~ error("M") + trend("Ad") + season("M")),
+    auto_ets = ETS(Trips)
+  ) |>
+  accuracy() |>
+  select(.model, RMSE, MAE, MAPE, MASE) |>
+  arrange(RMSE)
+```
+
+###
+
+Damped multiplicative (`RMSE = 0.412`, `MAE = 0.309`) and standard multiplicative Holt-Winters (`RMSE = 0.412`, `MAE = 0.310`) slightly edge out additive Holt-Winters (`RMSE = 0.417`) on training fit, while all four models reduce error by over 20% relative to seasonal naive (`MASE` between `0.746` and `0.798`).
+
+### Exercise 3
+
+Replace the code in that chunk so that it extracts the parameter and initial-state estimates for the additive Holt-Winters model `ETS(A,A,A)` on aggregated holiday `Trips`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-and-state-space-models-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it extracts the parameter and initial-state estimates for the additive Holt-Winters model ETS(A,A,A) on aggregated holiday Trips. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-and-state-space-models-3-answer
+#| echo: true
+tourism |>
+  filter(Purpose == "Holiday") |>
+  summarise(Trips = sum(Trips) / 1e3) |>
+  model(hw_add = ETS(Trips ~ error("A") + trend("A") + season("A"))) |>
+  tidy()
+```
+
+###
+
+In `ETS(A,A,A)`, the four initial seasonal offsets (`s[0] = -0.534`, `s[-1] = -0.670`, `s[-2] = -0.294`, and summer `s[-3] = 1.50` million trips) sum to zero, and $\hat{\gamma} = 0.000100$ shows that the quarterly seasonal profile remains virtually fixed across the two decades.
+
+### Exercise 4
+
+Replace the code in that chunk so that it fits `hw_add`, `hw_mult`, `hw_damped`, and automatic `auto_ets` to aggregated holiday `Trips`, prints the model table header to reveal which specification `auto_ets` chose, and compares `sigma2`, `log_lik`, `AIC`, `AICc`, and `BIC` sorted by `AICc`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-and-state-space-models-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits hw_add, hw_mult, hw_damped, and automatic auto_ets to aggregated holiday Trips, prints the model table header to reveal which specification auto_ets chose, and compares sigma2, log_lik, AIC, AICc, and BIC sorted by AICc. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-and-state-space-models-4-answer
+#| echo: true
+tourism |>
+  filter(Purpose == "Holiday") |>
+  summarise(Trips = sum(Trips) / 1e3) |>
+  model(
+    hw_add = ETS(Trips ~ error("A") + trend("A") + season("A")),
+    hw_mult = ETS(Trips ~ error("M") + trend("A") + season("M")),
+    hw_damped = ETS(Trips ~ error("M") + trend("Ad") + season("M")),
+    auto_ets = ETS(Trips)
+  ) |>
+  glance() |>
+  select(.model, sigma2, log_lik, AIC, AICc, BIC) |>
+  arrange(AICc)
+```
+
+###
+
+Automatic selection picks `ETS(M,N,A)`—multiplicative errors, no trend slope, and additive seasonality—achieving the lowest `AIC` (`226`), `AICc` (`228`), and `BIC` (`243`) because omitting `beta` and `b[0]` saves two parameters while **fable** skips numerically unstable additive-error multiplicative-seasonality combinations (`A,N,M`, `A,A,M`, and `A,Ad,M`).
+
+### Exercise 5
+
+Replace the code in that chunk so that it fits automatic `ETS` to aggregated holiday `Trips`, extracts the state space `components`, and displays the first six rows (`1997 Q1` through `1998 Q2`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-and-state-space-models-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits automatic ETS to aggregated holiday Trips, extracts the state space components, and displays the first six rows (1997 Q1 through 1998 Q2). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-and-state-space-models-5-answer
+#| echo: true
+tourism |>
+  filter(Purpose == "Holiday") |>
+  summarise(Trips = sum(Trips) / 1e3) |>
+  model(auto_ets = ETS(Trips)) |>
+  components() |>
+  as_tibble() |>
+  slice(1:6)
+```
+
+###
+
+The first four rows store the pre-sample initial states leading up to `1997 Q4` (`level = 9.73` million and seasonal offsets `1.52`, `-0.293`, `-0.688`, `-0.538`), and in `1998 Q1` the observed `11.8` million trips exceeds $\ell_{t-1} + s_{t-4} = 9.73 + 1.52 = 11.25$ by a relative innovation `remainder = 0.0498` (`+5.0%`), nudging the level up to `9.92`.
+
+### Exercise 6
+
+In multiplicative-error models like `ETS(M,N,A)`, raw one-step response errors `.resid` ($e_t$) differ in scale from proportional innovation shocks `.innov` ($\hat{\varepsilon}_t$, expressed relative to the prior one-step expectation). Replace the code in that chunk so that it augments the automatic `ETS` fit on holiday `Trips` and summarizes the standard deviation and maximum absolute value of `.resid` and `.innov`, alongside the Ljung-Box white-noise test p-value on `.innov` at `lag = 8` ($2m$). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-and-state-space-models-6
+#| echo: false
+learnr2::question(
+  "In multiplicative-error models like ETS(M,N,A), raw one-step response errors .resid differ in scale from proportional innovation shocks .innov. Replace the code in that chunk so that it augments the automatic ETS fit on holiday Trips and summarizes the standard deviation and maximum absolute value of .resid and .innov, alongside the Ljung-Box white-noise test p-value on .innov at lag = 8 (2m). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-and-state-space-models-6-answer
+#| echo: true
+aug_hol <- tourism |>
+  filter(Purpose == "Holiday") |>
+  summarise(Trips = sum(Trips) / 1e3) |>
+  model(auto_ets = ETS(Trips)) |>
+  augment()
+
+bind_cols(
+  aug_hol |>
+    as_tibble() |>
+    summarise(
+      sd_resid = sd(.resid),
+      sd_innov = sd(.innov),
+      max_abs_resid = max(abs(.resid)),
+      max_abs_innov = max(abs(.innov))
+    ),
+  aug_hol |>
+    features(.innov, ljung_box, lag = 8) |>
+    select(lb_stat, lb_pvalue)
+)
+```
+
+###
+
+Regular residuals `.resid` are measured in millions of trips (`sd_resid = 0.427`, `max_abs_resid = 1.11`), whereas multiplicative innovations `.innov` represent dimensionless proportional shocks (`sd_innov = 0.0446`, or about `4.5%`), and `lb_stat = 6.57` (`lb_pvalue = 0.584`) shows no remaining autocorrelation across eight quarterly lags.
+
+### Exercise 7
+
+Replace the code in that chunk so that it forecasts aggregated holiday `Trips` `8` quarters ahead (`2018 Q1`–`2019 Q4`) from the automatic `ETS` model and unpacks the `80%` and `95%` prediction intervals at `2018 Q1`, `2018 Q2`, `2018 Q3`, `2018 Q4`, and `2019 Q4`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-and-state-space-models-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it forecasts aggregated holiday Trips 8 quarters ahead (2018 Q1–2019 Q4) from the automatic ETS model and unpacks the 80% and 95% prediction intervals at 2018 Q1, 2018 Q2, 2018 Q3, 2018 Q4, and 2019 Q4. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-and-state-space-models-7-answer
+#| echo: true
+tourism |>
+  filter(Purpose == "Holiday") |>
+  summarise(Trips = sum(Trips) / 1e3) |>
+  model(auto_ets = ETS(Trips)) |>
+  forecast(h = 8) |>
+  hilo(level = c(80, 95)) |>
+  unpack_hilo(c(`80%`, `95%`)) |>
+  as_tibble() |>
+  slice(c(1:4, 8)) |>
+  select(Quarter, .mean, `80%_lower`, `80%_upper`, `95%_lower`, `95%_upper`)
+```
+
+###
+
+Point forecasts peak in summer `2018 Q1` at `12.7` million trips (`95%` interval `[11.5, 13.9]`) and dip to `10.5` million in winter `2018 Q3` (`[9.40, 11.6]`), while comparing `2018 Q4` (`[9.49, 11.8]`) with `2019 Q4` (`[9.28, 12.0]`) shows uncertainty widening gradually as horizon $h$ increases.
+
+### Exercise 8
+
+Test how in-sample `AICc` selection performs out of sample when a late-sample surge occurs. Replace the code in that chunk so that it holds back `2016 Q1`–`2017 Q4`, fits seasonal naive, `ETS(A,A,A)`, `ETS(M,A,M)`, and automatic `ETS` on `1998 Q1`–`2015 Q4` holiday `Trips`, forecasts `2 years` ahead, and compares test-set `RMSE`, `MAE`, `MAPE`, and `MASE` sorted by `RMSE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-and-state-space-models-8
+#| echo: false
+learnr2::question(
+  "Test how in-sample AICc selection performs out of sample when a late-sample surge occurs. Replace the code in that chunk so that it holds back 2016 Q1–2017 Q4, fits seasonal naive, ETS(A,A,A), ETS(M,A,M), and automatic ETS on 1998 Q1–2015 Q4 holiday Trips, forecasts 2 years ahead, and compares test-set RMSE, MAE, MAPE, and MASE sorted by RMSE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-and-state-space-models-8-answer
+#| echo: true
+aus_hol <- tourism |>
+  filter(Purpose == "Holiday") |>
+  summarise(Trips = sum(Trips) / 1e3)
+
+aus_hol |>
+  filter(year(Quarter) <= 2015) |>
+  model(
+    snaive = SNAIVE(Trips),
+    hw_add = ETS(Trips ~ error("A") + trend("A") + season("A")),
+    hw_mult = ETS(Trips ~ error("M") + trend("A") + season("M")),
+    auto_ets = ETS(Trips)
+  ) |>
+  forecast(h = "2 years") |>
+  accuracy(aus_hol) |>
+  select(.model, RMSE, MAE, MAPE, MASE) |>
+  arrange(RMSE)
+```
+
+###
+
+On the `2016`–`2017` holdout window, multiplicative Holt-Winters `ETS(M,A,M)` wins decisively (`RMSE = 0.360`, `MAPE = 2.41%`) ahead of `ETS(A,A,A)` (`RMSE = 0.417`), whereas automatic `ETS` (`RMSE = 0.831`) lags even `SNAIVE` (`0.759`) because dropping the trend on `1998`–`2015` missed the sharp upward tourism expansion that began right before `2016`.
+
+### Exercise 9
+
+Holt-Winters also handles daily series with a 7-day weekly cycle ($m = 7$). Replace the code in that chunk so that it filters `pedestrian` to `"Southern Cross Station"` from `"2016-07-01"` through `"2016-08-14"`, aggregates daily `Count` in thousands, trains `SNAIVE` and damped multiplicative Holt-Winters `ETS(M,Ad,M)` on July `2016` (`Date <= "2016-07-31"`), forecasts `"2 weeks"` into August, and compares test `RMSE`, `MAE`, and `MAPE`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-and-state-space-models-9
+#| echo: false
+learnr2::question(
+  "Holt-Winters also handles daily series with a 7-day weekly cycle (m = 7). Replace the code in that chunk so that it filters pedestrian to \"Southern Cross Station\" from \"2016-07-01\" through \"2016-08-14\", aggregates daily Count in thousands, trains SNAIVE and damped multiplicative Holt-Winters ETS(M,Ad,M) on July 2016 (Date <= \"2016-07-31\"), forecasts \"2 weeks\" into August, and compares test RMSE, MAE, and MAPE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-and-state-space-models-9-answer
+#| echo: true
+sth_ped <- pedestrian |>
+  filter(
+    Date >= as.Date("2016-07-01"),
+    Date <= as.Date("2016-08-14"),
+    Sensor == "Southern Cross Station"
+  ) |>
+  index_by(Date) |>
+  summarise(Count = sum(Count) / 1000)
+
+sth_ped |>
+  filter(Date <= as.Date("2016-07-31")) |>
+  model(
+    snaive = SNAIVE(Count),
+    hw_damped = ETS(Count ~ error("M") + trend("Ad") + season("M"))
+  ) |>
+  forecast(h = "2 weeks") |>
+  accuracy(sth_ped) |>
+  select(.model, RMSE, MAE, MAPE)
+```
+
+###
+
+Notice how accuracy rankings can depend on the loss metric: `ETS(M,Ad,M)` achieves substantially lower relative percentage error (`MAPE = 2.92%` vs `3.83%` for `SNAIVE`) by tracking quieter weekend footfalls proportionally, whereas `SNAIVE` posts a smaller `RMSE` (`0.452` vs `0.632` thousand commuters) on high-volume weekday peaks.
+
+### Exercise 10
+
+Return to full-sample Australian domestic holiday `Trips` (`1998 Q1`–`2017 Q4`) and create a default forecast plot showing `8` quarters (`2018 Q1`–`2019 Q4`) of point forecasts and `80%` / `95%` prediction intervals from the automatic `ETS` model. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: seasonal-and-state-space-models-10
+#| echo: false
+learnr2::question(
+  "Return to full-sample Australian domestic holiday Trips (1998 Q1–2017 Q4) and create a default forecast plot showing 8 quarters (2018 Q1–2019 Q4) of point forecasts and 80% / 95% prediction intervals from the automatic ETS model. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-and-state-space-models-10-answer
+#| echo: true
+#| fig-alt: "Time series line chart of quarterly Australian domestic holiday trips from 1998 Q1 to 2017 Q4 with 8-quarter ETS(M,N,A) forecasts and 80% and 95% shaded prediction fans through 2019 Q4. Trips dip near 8 million in the early 2000s before climbing above 12 million by 2017, with recurring summer Q1 spikes projected at 12.7 million in 2018 Q1 and 2019 Q1."
+aus_hol <- tourism |>
+  filter(Purpose == "Holiday") |>
+  summarise(Trips = sum(Trips) / 1e3)
+
+aus_hol |>
+  model(ETS(Trips)) |>
+  forecast(h = 8) |>
+  autoplot(aus_hol)
+```
+
+###
+
+Unlike pure smoothing formulas that output point numbers alone, embedding exponential smoothing inside a stochastic state space model generates full predictive distributions whose `80%` and `95%` fans reflect both seasonal timing and multiplicative error dispersion.
+
+### Exercise 11
+
+Polish the 8-quarter `ETS(M,N,A)` Australian holiday tourism forecast plot into a publication-quality chart. Format the y-axis with `"M"` suffixes, apply a minimal theme, and add a clear title, a subtitle naming the `AICc`-selected `ETS(M,N,A)` model (`AICc = 228`) and the `12.7M` summer `Q1` peaks, human-readable axis labels, and a source caption citing `tsibble::tourism` (`1998 Q1`–`2017 Q4`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: seasonal-and-state-space-models-11
+#| echo: false
+learnr2::question(
+  "Polish the 8-quarter ETS(M,N,A) Australian holiday tourism forecast plot into a publication-quality chart. Format the y-axis with \"M\" suffixes, apply a minimal theme, and add a clear title, a subtitle naming the AICc-selected ETS(M,N,A) model (AICc = 228) and the 12.7M summer Q1 peaks, human-readable axis labels, and a source caption citing tsibble::tourism (1998 Q1–2017 Q4). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-and-state-space-models-11-answer
+#| echo: true
+#| fig-alt: "Polished quarterly forecast fan chart of Australian domestic holiday overnight trips from 1998 Q1 through 2019 Q4 under an ETS(M,N,A) state space model. Historical trips rise from around 8–10M in the 2000s to over 12M by 2017, and the two-year forecast projects summer Q1 peaks of 12.7M surrounded by 80% and 95% intervals spanning roughly 9.3M to 13.9M."
+aus_hol <- tourism |>
+  filter(Purpose == "Holiday") |>
+  summarise(Trips = sum(Trips) / 1e3)
+
+aus_hol |>
+  model(`ETS(M,N,A)` = ETS(Trips)) |>
+  forecast(h = 8) |>
+  autoplot(aus_hol, linewidth = 0.8) +
+  scale_y_continuous(labels = label_number(suffix = "M")) +
+  theme_minimal() +
+  labs(
+    title = "Australian Domestic Holiday Trips: Two-Year ETS State Space Forecast",
+    subtitle = "AICc-selected ETS(M,N,A) model (AICc = 228) projects 12.7M summer Q1 peaks with 80% and 95% intervals",
+    x = "Quarter",
+    y = "Overnight Holiday Trips (Millions)",
+    level = "Prediction Interval",
+    caption = "Source: Tourism Research Australia via tsibble::tourism (1998 Q1–2017 Q4)"
+  )
+```
+
+###
+
+Pairing state-space `AICc` model selection with out-of-sample holdout checks gives forecasters both calibrated prediction intervals and a safeguard against recent structural trend shifts.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Evaluate seasonal Holt-Winters and state space ETS models
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: seasonal-and-state-space-models-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Evaluate seasonal Holt-Winters and state space ETS models In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+c83d71a (HEAD -> main, origin/main) Evaluate seasonal Holt-Winters and state space ETS models
+9c41b2e Compare level, linear trend, and damped trend exponential smoothers
+18c4d90 Initial commit
+```
+
+###
+
+Next in Chapter 9, ARIMA models complement exponential smoothing's unobserved level, trend, and seasonal states by modeling autocorrelation and differencing directly in the observed series.
+
+## Summary
+
+This tutorial covered [Chapter 8: Exponential Smoothing](https://otexts.com/fpp3/exponential-smoothing.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You have learned how simple, Holt linear, damped trend, and Holt-Winters additive and multiplicative smoothers update unobserved states over time, how single-source-of-error `ETS` models unify point forecasts with likelihood-based `AICc` selection and prediction intervals, and why holdout evaluation remains essential alongside in-sample information criteria.
+
+For mathematical derivations of admissibility regions, exact multi-step variance expressions, and multiplicative state space equations, consult Hyndman, Koehler, Ord, and Snyder's 2008 [state-space smoothing monograph](https://robjhyndman.com/expsmooth/). For implementation details on model specification, automatic selection, and simulation-based forecast distributions in R, explore the [**fable** package reference](https://fable.tidyverts.org/) and the [CRAN Time Series Task View](https://cran.r-project.org/view=TimeSeries).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/exponential-smoothing/blob/main/analysis.qmd`.
+
+###
+
+Your repository now documents non-seasonal level and damped-trend projections on macroeconomic and server-traffic data alongside seasonal Holt-Winters and `ETS` state space forecasts for Australian tourism and commuter counts.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/exponential-smoothing/`.
+
+###
+
+State space exponential smoothing remains one of industry's most dependable automated forecasting workhorses because just three structural choices—error type, trend damping, and seasonal scaling—adapt cleanly across thousands of diverse series.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "exponential-smoothing")
+```

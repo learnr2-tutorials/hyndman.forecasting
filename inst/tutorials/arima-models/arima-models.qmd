@@ -1,0 +1,1177 @@
+---
+title: "ARIMA Models"
+subtitle: "Stationarity, differencing, unit root tests, non-seasonal and seasonal ARIMA order selection, and comparing ARIMA against ETS."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 9
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(fpp3)
+library(patchwork)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 9: ARIMA Models](https://otexts.com/fpp3/arima.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn how to diagnose stationarity with correlograms and unit root tests, stabilize non-stationary series through ordinary and seasonal differencing, select and check non-seasonal and seasonal ARIMA specifications, and evaluate ARIMA against exponential smoothing on holdout forecasts.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `arima-models`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"ARIMA Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named arima-models. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"ARIMA Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Whereas exponential smoothing models project evolving trend and seasonal states directly, ARIMA models forecast a series by modeling its serial autocorrelations after transforming and differencing away non-stationarity.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[fpp3](https://cran.r-project.org/package=fpp3)**, **[patchwork](https://patchwork.data-imaginist.com/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads fpp3, patchwork, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(fpp3)
+library(patchwork)
+library(scales)
+```
+
+###
+
+Loading **fpp3** attaches the tidyverts time-series ecosystem—**[tsibble](https://tsibble.tidyverts.org/)**, **[tsibbledata](https://tsibbledata.tidyverts.org/)**, **[feasts](https://feasts.tidyverts.org/)**, and **[fable](https://fable.tidyverts.org/)**—alongside **[tidyverse](https://www.tidyverse.org/)**, giving you unit root tests, ACF and PACF diagnostics, and automatic ARIMA estimation in one workflow.
+
+## Stationarity, Differencing, and Non-Seasonal ARIMA
+
+A stationary series maintains a constant level, constant variance, and time-invariant autocorrelation structure—allowing irregular cycles whose peaks have unpredictable timing, while ruling out trends and fixed seasonal swings. This section tests for unit roots and fits non-seasonal ARIMA($p, d, q$) models to daily equity prices in `gafa_stock`, Australian retail turnover in `aus_retail`, and national trade shares in `global_economy`.
+
+### Exercise 1
+
+Add a chunk to `analysis.qmd` that filters `gafa_stock` to Alphabet (`Symbol == "GOOG"`) during calendar year `2015`, adds a column `diff_close` equal to the lag-1 first difference of `Close`, and builds a two-row summary comparing the KPSS test statistic and p-value on `Close` versus `diff_close` alongside the KPSS-recommended number of ordinary differences `ndiffs` for `Close`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-1
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that filters gafa_stock to Alphabet (Symbol == \"GOOG\") during calendar year 2015, adds a column diff_close equal to the lag-1 first difference of Close, and builds a two-row summary comparing the KPSS test statistic and p-value on Close versus diff_close alongside the KPSS-recommended number of ordinary differences ndiffs for Close. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-1-answer
+#| echo: true
+goog_2015 <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) == 2015) |>
+  mutate(diff_close = difference(Close))
+
+bind_rows(
+  goog_2015 |> features(Close, unitroot_kpss) |> mutate(series = "Close"),
+  goog_2015 |> features(diff_close, unitroot_kpss) |> mutate(series = "diff_close")
+) |>
+  left_join(goog_2015 |> features(Close, unitroot_ndiffs), by = "Symbol")
+```
+
+###
+
+Because the KPSS test takes stationarity as its null hypothesis, the raw closing price (`kpss_stat = 3.56`, truncated p-value `0.01`) strongly rejects stationarity and flags `ndiffs = 1`. Taking one first difference drops the KPSS statistic to `0.0989` (truncated p-value `0.10`), stabilizing the mean without needing second-order differencing.
+
+### Exercise 2
+
+Replace the code in that chunk so that it evaluates whether those 2015 `"GOOG"` daily price changes `diff_close` resemble uncorrelated white noise by reporting the lag-10 Ljung-Box statistic `lb_stat` and p-value `lb_pvalue`, together with the count of non-missing changes `n_days`, mean daily change `mean_change`, and daily standard deviation `sd_change`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it evaluates whether those 2015 \"GOOG\" daily price changes diff_close resemble uncorrelated white noise by reporting the lag-10 Ljung-Box statistic lb_stat and p-value lb_pvalue, together with the count of non-missing changes n_days, mean daily change mean_change, and daily standard deviation sd_change. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-2-answer
+#| echo: true
+goog_2015 <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) == 2015) |>
+  mutate(diff_close = difference(Close))
+
+goog_2015 |>
+  features(diff_close, ljung_box, lag = 10) |>
+  bind_cols(
+    goog_2015 |>
+      as_tibble() |>
+      summarise(
+        n_days = sum(!is.na(diff_close)),
+        mean_change = mean(diff_close, na.rm = TRUE),
+        sd_change = sd(diff_close, na.rm = TRUE)
+      )
+  )
+```
+
+###
+
+Across the `251` trading-day changes, the lag-10 Ljung-Box test yields `lb_stat = 7.91` (`lb_pvalue = 0.637`), confirming zero serial correlation: `Close` behaves like a random walk $y_t = y_{t-1} + \varepsilon_t$ (or ARIMA(0,1,0) with mean daily drift `0.944` USD and innovation standard deviation `11.2` USD), which underpins the naive and drift benchmarks.
+
+### Exercise 3
+
+Replace the code in that chunk so that it displays two side-by-side autocorrelation plots up to lag `20` for 2015 `"GOOG"` stock: the left panel showing the ACF of `Close` and the right panel showing the ACF of `diff_close`, combined with **patchwork** under a shared title. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it displays two side-by-side autocorrelation plots up to lag 20 for 2015 \"GOOG\" stock: the left panel showing the ACF of Close and the right panel showing the ACF of diff_close, combined with patchwork under a shared title. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-3-answer
+#| echo: true
+#| fig-alt: "Two side-by-side autocorrelation bar charts across trading-day lags 1 to 20 for 2015 Alphabet closing stock prices and daily price changes. Raw closing prices decay very slowly from near 0.99 at lag 1 to above 0.70 at lag 20, whereas daily first differences stay almost entirely inside the dashed 95 percent white-noise bounds around zero."
+goog_2015 <- gafa_stock |>
+  filter(Symbol == "GOOG", year(Date) == 2015)
+
+p_level <- goog_2015 |>
+  ACF(Close, lag_max = 20) |>
+  autoplot() +
+  labs(subtitle = "Closing price level (Close)", x = "Trading-day lag", y = "ACF")
+
+p_diff <- goog_2015 |>
+  ACF(difference(Close), lag_max = 20) |>
+  autoplot() +
+  labs(subtitle = "Daily first difference", x = "Trading-day lag", y = "ACF")
+
+p_level + p_diff +
+  plot_annotation(title = "Alphabet (GOOG) Autocorrelations Before and After First Differencing (2015)")
+```
+
+###
+
+Slow, nearly linear decay from a lag-1 autocorrelation near `1` is the hallmark of a non-stationary unit-root series, whereas first differencing `(1 - B) y_t` collapses the correlogram inside the dashed $\pm 1.96 / \sqrt{T}$ bands.
+
+### Exercise 4
+
+Strongly seasonal series with growing variance often require a variance-stabilizing log transform followed by a seasonal lag-$m$ difference $(1 - B^m) y_t$ before checking whether an additional lag-1 difference is needed. Replace the code in that chunk so that it sums `Turnover` across all states and industries in `aus_retail` for each month, computes `log_turnover` as the natural logarithm of total turnover, and combines the seasonal-strength difference count `nsdiffs` on `log_turnover` with the KPSS ordinary difference count `ndiffs` on its lag-12 seasonal difference. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-4
+#| echo: false
+learnr2::question(
+  "Strongly seasonal series with growing variance often require a variance-stabilizing log transform followed by a seasonal lag-m difference before checking whether an additional lag-1 difference is needed. Replace the code in that chunk so that it sums Turnover across all states and industries in aus_retail for each month, computes log_turnover as the natural logarithm of total turnover, and combines the seasonal-strength difference count nsdiffs on log_turnover with the KPSS ordinary difference count ndiffs on its lag-12 seasonal difference. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-4-answer
+#| echo: true
+aus_retail_tot <- aus_retail |>
+  as_tibble() |>
+  summarise(Turnover = sum(Turnover), .by = Month) |>
+  arrange(Month) |>
+  as_tsibble(index = Month) |>
+  mutate(
+    log_turnover = log(Turnover),
+    seas_diff_log = difference(log_turnover, 12)
+  )
+
+bind_cols(
+  aus_retail_tot |> features(log_turnover, unitroot_nsdiffs),
+  aus_retail_tot |> features(seas_diff_log, unitroot_ndiffs)
+)
+```
+
+###
+
+Because seasonal strength exceeds the `0.64` threshold (`nsdiffs = 1`) and the seasonally differenced log series still carries a trend (`ndiffs = 1`), total Australian retail turnover requires doubly differenced logs $(1 - B)(1 - B^{12}) \log(y_t) = \log(y_t) - \log(y_{t-1}) - \log(y_{t-12}) + \log(y_{t-13})$.
+
+### Exercise 5
+
+Turn to annual Egyptian exports (`Code == "EGY"` in `global_economy`, expressed as GDP share across `1960`–`2017`), which exhibit multi-year economic waves without a persistent trend. Replace the code in that chunk so that it prints a table of `lag`, autocorrelation `acf`, and partial autocorrelation `pacf` for lags `1` through `6` on Egyptian `Exports`, alongside the KPSS statistic, KPSS p-value, and `ndiffs` count. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-5
+#| echo: false
+learnr2::question(
+  "Turn to annual Egyptian exports (Code == \"EGY\" in global_economy, expressed as GDP share across 1960–2017), which exhibit multi-year economic waves without a persistent trend. Replace the code in that chunk so that it prints a table of lag, autocorrelation acf, and partial autocorrelation pacf for lags 1 through 6 on Egyptian Exports, alongside the KPSS statistic, KPSS p-value, and ndiffs count. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-5-answer
+#| echo: true
+egy <- global_economy |>
+  filter(Code == "EGY")
+
+egy_ur <- egy |>
+  features(Exports, list(unitroot_kpss, unitroot_ndiffs))
+
+egy |>
+  ACF(Exports, lag_max = 6) |>
+  as_tibble() |>
+  select(lag, acf) |>
+  left_join(
+    egy |> PACF(Exports, lag_max = 6) |> as_tibble() |> select(lag, pacf),
+    by = "lag"
+  ) |>
+  bind_cols(egy_ur |> select(kpss_stat, kpss_pvalue, ndiffs))
+```
+
+###
+
+Even with pronounced multi-year swings, aperiodic cycles are stationary (`kpss_stat = 0.192`, `kpss_pvalue = 0.10`, `ndiffs = 0`), while the sinusoidal ACF (`0.838` at lag 1 swinging negative to `-0.344` by lag 6) paired with a last notable PACF spike of `-0.313` at lag 4 points to an AR(4) candidate.
+
+### Exercise 6
+
+Replace the code in that chunk so that it fits two non-seasonal models to Egyptian `Exports` in `global_economy`—`auto` using automatic ARIMA selection and `ar4` fixing orders `(4, 0, 0)`—and displays both the tidy coefficient estimates and the model-level fit summary (`sigma2`, `log_lik`, `AIC`, `AICc`, `BIC`) sorted by `AICc`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits two non-seasonal models to Egyptian Exports in global_economy—auto using automatic ARIMA selection and ar4 fixing orders (4, 0, 0)—and displays both the tidy coefficient estimates and the model-level fit summary (sigma2, log_lik, AIC, AICc, BIC) sorted by AICc. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-6-answer
+#| echo: true
+egy_fit <- global_economy |>
+  filter(Code == "EGY") |>
+  model(
+    auto = ARIMA(Exports),
+    ar4 = ARIMA(Exports ~ pdq(4, 0, 0))
+  )
+
+tidy(egy_fit)
+glance(egy_fit) |>
+  arrange(AICc) |>
+  select(.model, sigma2, log_lik, AIC, AICc, BIC)
+```
+
+###
+
+Automatic selection picks a parsimonious ARIMA(2,0,1) with mean (`ar1 = 1.68`, `ar2 = -0.803`, `ma1 = -0.690`, `constant = 2.56`, `AICc = 294.3`), edging out the correlogram-guided ARIMA(4,0,0) with mean (`AICc = 294.7`) by using one fewer parameter.
+
+### Exercise 7
+
+An AR(2) polynomial generates damped cyclical forecasts whenever $p \ge 2$ and $\phi_1^2 + 4\phi_2 < 0$, oscillating with average period $2\pi / \arccos(-(1 - \phi_2)\phi_1 / (4\phi_2))$ around the stationary mean. Replace the code in that chunk so that it extracts `ar1` and `ar2` from the `auto` model on Egyptian `Exports` and computes a one-row summary with `phi1`, `phi2`, `discriminant` ($\phi_1^2 + 4\phi_2$), `cycle_years`, and the historical sample average `mean_exports`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-7
+#| echo: false
+learnr2::question(
+  "An AR(2) polynomial generates damped cyclical forecasts whenever p >= 2 and phi_1^2 + 4 * phi_2 < 0, oscillating with average period 2 * pi / arccos(-(1 - phi_2) * phi_1 / (4 * phi_2)) around the stationary mean. Replace the code in that chunk so that it extracts ar1 and ar2 from the auto model on Egyptian Exports and computes a one-row summary with phi1, phi2, discriminant, cycle_years, and the historical sample average mean_exports. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-7-answer
+#| echo: true
+egy <- global_economy |>
+  filter(Code == "EGY")
+
+egy_auto <- egy |>
+  model(auto = ARIMA(Exports)) |>
+  tidy()
+
+phi1 <- egy_auto$estimate[egy_auto$term == "ar1"]
+phi2 <- egy_auto$estimate[egy_auto$term == "ar2"]
+
+tibble(
+  phi1 = phi1,
+  phi2 = phi2,
+  discriminant = phi1^2 + 4 * phi2,
+  cycle_years = 2 * pi / acos(-phi1 * (1 - phi2) / (4 * phi2)),
+  mean_exports = mean(egy$Exports)
+)
+```
+
+###
+
+With `phi1 = 1.68` and `phi2 = -0.803`, the discriminant is negative (`-0.403 < 0`), producing damped economic cycles of `18.2` years per wave whose long-horizon point forecasts settle toward Egypt's historical export share of `19.8%` of GDP because $d = 0$ and $c \ne 0$.
+
+### Exercise 8
+
+Now examine non-stationary exports for the Central African Republic (`Code == "CAF"` in `global_economy`), where first differencing (`d = 1`) is required and the differenced PACF and ACF suggest AR(2) or MA(3) dynamics. Replace the code in that chunk so that it fits four models to `"CAF"` `Exports`—`arima210` with orders `(2, 1, 0)`, `arima013` with orders `(0, 1, 3)`, `stepwise` using default automatic selection, and `search` running an exhaustive grid over $p, q \in \{0, 1, 2, 3\}$ with $d = 1$ (`stepwise = FALSE`)—and prints both the model table and fit metrics (`sigma2`, `log_lik`, `AIC`, `AICc`, `BIC`) ordered by `AICc`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-8
+#| echo: false
+learnr2::question(
+  "Now examine non-stationary exports for the Central African Republic (Code == \"CAF\" in global_economy), where first differencing (d = 1) is required and the differenced PACF and ACF suggest AR(2) or MA(3) dynamics. Replace the code in that chunk so that it fits four models to \"CAF\" Exports—arima210 with orders (2, 1, 0), arima013 with orders (0, 1, 3), stepwise using default automatic selection, and search running an exhaustive grid over p, q in {0, 1, 2, 3} with d = 1 (stepwise = FALSE)—and prints both the model table and fit metrics (sigma2, log_lik, AIC, AICc, BIC) ordered by AICc. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-8-answer
+#| echo: true
+caf_fit <- global_economy |>
+  filter(Code == "CAF") |>
+  model(
+    arima210 = ARIMA(Exports ~ pdq(2, 1, 0)),
+    arima013 = ARIMA(Exports ~ pdq(0, 1, 3)),
+    stepwise = ARIMA(Exports),
+    search = ARIMA(Exports ~ pdq(0:3, 1, 0:3), stepwise = FALSE)
+  )
+
+caf_fit
+glance(caf_fit) |>
+  arrange(AICc) |>
+  select(.model, sigma2, log_lik, AIC, AICc, BIC)
+```
+
+###
+
+Default greedy stepwise traversal stops at ARIMA(2,1,2) (`AICc = 275.4`), whereas broader grid search finds ARIMA(3,1,0) (`AICc = 274.9`) just ahead of the manual `(2, 1, 0)` and `(0, 1, 3)` candidates—showing why checking beyond the default neighborhood matters when `AICc` values are tight.
+
+### Exercise 9
+
+For an ARIMA($p, d, q$) model, residual portmanteau tests use $\ell - K$ degrees of freedom where $K = p + q$, and stationarity requires all $p$ inverse characteristic roots of $\phi(B) = 1 - \phi_1 B - \dots - \phi_p B^p$ to have modulus strictly below `1`. Replace the code in that chunk so that it fits the winning `(3, 1, 0)` model to `"CAF"` `Exports`, runs a lag-10 Ljung-Box check on `.innov` with `dof = 3`, and tabulates the real part, imaginary part, and modulus of all three inverse AR roots. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-9
+#| echo: false
+learnr2::question(
+  "For an ARIMA(p, d, q) model, residual portmanteau tests use l - K degrees of freedom where K = p + q, and stationarity requires all p inverse characteristic roots of phi(B) to have modulus strictly below 1. Replace the code in that chunk so that it fits the winning (3, 1, 0) model to \"CAF\" Exports, runs a lag-10 Ljung-Box check on .innov with dof = 3, and tabulates the real part, imaginary part, and modulus of all three inverse AR roots. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-9-answer
+#| echo: true
+caf_310 <- global_economy |>
+  filter(Code == "CAF") |>
+  model(search = ARIMA(Exports ~ pdq(3, 1, 0)))
+
+augment(caf_310) |>
+  features(.innov, ljung_box, lag = 10, dof = 3)
+
+inv_roots <- 1 / polyroot(c(1, -tidy(caf_310)$estimate))
+tibble(
+  root = 1:3,
+  real = Re(inv_roots),
+  imag = Im(inv_roots),
+  modulus = Mod(inv_roots)
+)
+```
+
+###
+
+On $10 - 3 = 7$ degrees of freedom, the Ljung-Box statistic `5.75` (`lb_pvalue = 0.569`) shows no remaining residual autocorrelation, and all three inverse AR roots sit safely inside the complex unit circle with moduli `0.720`, `0.720`, and `0.397`—well away from numerical instability near `1`.
+
+### Exercise 10
+
+Replace the code in that chunk so that it plots the three-panel innovation residual diagnostic chart (time plot, ACF, and histogram) for that ARIMA(3,1,0) model fitted to Central African Republic `Exports`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots the three-panel innovation residual diagnostic chart (time plot, ACF, and histogram) for that ARIMA(3,1,0) model fitted to Central African Republic Exports. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-10-answer
+#| echo: true
+#| fig-alt: "Three-panel diagnostic display for innovation residuals from the ARIMA(3,1,0) model of Central African Republic exports from 1960 to 2017. The top time plot fluctuates around zero with a single spike near 10 percentage points in 1994, every ACF bar in the bottom-left panel lies inside the blue significance bounds, and the bottom-right histogram is roughly bell-shaped around zero."
+global_economy |>
+  filter(Code == "CAF") |>
+  model(search = ARIMA(Exports ~ pdq(3, 1, 0))) |>
+  gg_tsresiduals()
+```
+
+###
+
+Every residual autocorrelation bar stays inside the 95% white-noise thresholds and the innovation histogram is roughly symmetric around zero aside from the `1994` political-transition spike, validating normal prediction intervals.
+
+### Exercise 11
+
+Replace the code in that chunk so that it creates a polished two-panel **patchwork** comparison of 10-year forecasts (`2018`–`2027`) alongside historical `Exports` (`% of GDP`) from `1960` to `2017`: the top panel showing Egypt's stationary ARIMA(2,0,1) with mean (plus a dashed horizontal line at Egypt's historical mean) and the bottom panel showing the Central African Republic's integrated ARIMA(3,1,0) without constant, with clear titles, axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it creates a polished two-panel patchwork comparison of 10-year forecasts (2018–2027) alongside historical Exports (% of GDP) from 1960 to 2017: the top panel showing Egypt's stationary ARIMA(2,0,1) with mean (plus a dashed horizontal line at Egypt's historical mean) and the bottom panel showing the Central African Republic's integrated ARIMA(3,1,0) without constant, with clear titles, axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-11-answer
+#| echo: true
+#| fig-alt: "Two-panel stacked time-series forecast chart comparing 10-year export-share projections from 2018 to 2027 for Egypt and the Central African Republic. In the top panel, Egypt's stationary ARIMA(2,0,1) point forecast curves upward from 18.0 percent toward its 19.8 percent historical mean with stabilizing 80 and 95 percent fan widths, whereas in the bottom panel the Central African Republic's integrated ARIMA(3,1,0) forecast stays nearly flat at 12.5 percent while its 95 percent interval expands steadily from 10.0 to 23.0 percentage points wide."
+egy_data <- global_economy |> filter(Code == "EGY")
+caf_data <- global_economy |> filter(Code == "CAF")
+
+p_egy <- egy_data |>
+  model(ARIMA(Exports ~ 1 + pdq(2, 0, 1))) |>
+  forecast(h = 10) |>
+  autoplot(egy_data) +
+  geom_hline(yintercept = mean(egy_data$Exports), linetype = "dashed", color = "grey40") +
+  labs(
+    subtitle = "Egypt: Stationary ARIMA(2,0,1) with mean — damped cycle converging to 19.8% mean",
+    x = NULL,
+    y = "Exports (% of GDP)"
+  ) +
+  theme_minimal(base_size = 11)
+
+p_caf <- caf_data |>
+  model(ARIMA(Exports ~ 0 + pdq(3, 1, 0))) |>
+  forecast(h = 10) |>
+  autoplot(caf_data) +
+  labs(
+    subtitle = "Central African Republic: Integrated ARIMA(3,1,0) — flat level near 12.5% with widening intervals",
+    x = "Year",
+    y = "Exports (% of GDP)"
+  ) +
+  theme_minimal(base_size = 11)
+
+p_egy / p_caf +
+  plot_annotation(
+    title = "How Differencing Order (d) and Constants Shape Long-Horizon ARIMA Forecasts",
+    caption = "Source: World Bank national accounts via tsibbledata::global_economy (1960–2017); shaded bands show 80% and 95% intervals."
+  )
+```
+
+###
+
+When $d = 0$ and $c \ne 0$, Egypt's point forecasts trace a damped wave from `18.0%` (`2018`) toward the historical mean while its 95% interval width levels off (`11.1` points in `2018` to `21.1` in `2027`). When $d = 1$ and $c = 0$, the Central African Republic's point forecast flattens at `12.5%` while its 95% interval keeps expanding (`[7.50, 17.5]` in `2018` to `[1.05, 24.0]` in `2027`).
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Model stationarity and non-seasonal ARIMA forecasts
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: stationarity-differencing-and-non-seasonal-arima-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Model stationarity and non-seasonal ARIMA forecasts In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+a4c8e19 (HEAD -> main, origin/main) Model stationarity and non-seasonal ARIMA forecasts
+2f91b03 Initial commit
+```
+
+###
+
+Non-seasonal ARIMA($p, d, q$) models capture short-lag dynamics and unit roots, and multiplying their backshift polynomials by lag-$m$ seasonal factors extends the same Box-Jenkins workflow to monthly and quarterly series.
+
+## Seasonal ARIMA and Comparing Model Classes
+
+A seasonal ARIMA($p, d, q$)($P, D, Q$)$_m$ model multiplies non-seasonal backshift operators in $B$ by seasonal operators in $B^m$, producing spikes at multiples of the seasonal period $m$ alongside low-order lags. This section fits seasonal ARIMA models to US employment (`us_employment`) and Australian prescription spending (`PBS`), then benchmarks ARIMA against exponential smoothing (`ETS`) on population (`global_economy`) and cement output (`aus_production`).
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that filters `us_employment` to `"Leisure and Hospitality"` from January `2001` onward, converts `Employed` from thousands into millions (`Employed / 1000`), and reports `nsdiffs` on `Employed` alongside `ndiffs` on its lag-12 seasonal difference. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that filters us_employment to \"Leisure and Hospitality\" from January 2001 onward, converts Employed from thousands into millions (Employed / 1000), and reports nsdiffs on Employed alongside ndiffs on its lag-12 seasonal difference. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-1-answer
+#| echo: true
+leisure <- us_employment |>
+  filter(Title == "Leisure and Hospitality", year(Month) >= 2001) |>
+  mutate(Employed = Employed / 1000) |>
+  select(Month, Employed)
+
+bind_cols(
+  leisure |> features(Employed, unitroot_nsdiffs),
+  leisure |> mutate(sdiff = difference(Employed, 12)) |> features(sdiff, unitroot_ndiffs)
+)
+```
+
+###
+
+Strong summer-winter hiring swings require one seasonal difference (`nsdiffs = 1`), and the nonlinear post-2008 recovery leaves a unit root in the year-over-year changes (`ndiffs = 1`), fixing $D = 1$ and $d = 1$.
+
+### Exercise 2
+
+Replace the code in that chunk so that it plots the doubly differenced US `"Leisure and Hospitality"` employment series—applying a lag-12 seasonal difference followed by an ordinary lag-1 difference—along with its ACF and PACF panels out to `36` monthly lags. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots the doubly differenced US \"Leisure and Hospitality\" employment series—applying a lag-12 seasonal difference followed by an ordinary lag-1 difference—along with its ACF and PACF panels out to 36 monthly lags. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-2-answer
+#| echo: true
+#| fig-alt: "Three-panel time-series display of doubly differenced monthly US Leisure and Hospitality employment from 2001 to 2019 with ACF and PACF bars out to lag 36. The top series fluctuates stationarily within plus or minus 0.12 million jobs, while the ACF shows notable spikes at lags 2 and 12 and the PACF shows spikes at lags 2, 12, 24, and 36."
+us_employment |>
+  filter(Title == "Leisure and Hospitality", year(Month) >= 2001) |>
+  mutate(Employed = Employed / 1000) |>
+  gg_tsdisplay(
+    difference(Employed, 12) |> difference(),
+    plot_type = "partial",
+    lag_max = 36
+  ) +
+  labs(title = "Doubly Differenced US Leisure and Hospitality Employment", y = "Change (millions)")
+```
+
+###
+
+Reading short lags (`1`–`3`) separately from seasonal lags (`12, 24, 36`) suggests two natural starting specifications at monthly period `12`: lag-2 and lag-12 ACF spikes motivate non-seasonal `(0, 1, 2)` with seasonal `(0, 1, 1)`, while using the lag-2 PACF cutoff for the short-run part motivates non-seasonal `(2, 1, 0)` with seasonal `(0, 1, 1)`.
+
+### Exercise 3
+
+Replace the code in that chunk so that it fits three seasonal models to `Employed` (in millions, `2001`–`2019`) for `"Leisure and Hospitality"`—`arima012011` with `(0, 1, 2)(0, 1, 1)`, `arima210011` with `(2, 1, 0)(0, 1, 1)`, and `arima210111` adding a seasonal AR(1) term `(2, 1, 0)(1, 1, 1)`—and compares their `sigma2`, `log_lik`, `AIC`, `AICc`, and `BIC` ordered by `AICc`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits three seasonal models to Employed (in millions, 2001–2019) for \"Leisure and Hospitality\"—arima012011 with (0, 1, 2)(0, 1, 1), arima210011 with (2, 1, 0)(0, 1, 1), and arima210111 adding a seasonal AR(1) term (2, 1, 0)(1, 1, 1)—and compares their sigma2, log_lik, AIC, AICc, and BIC ordered by AICc. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-3-answer
+#| echo: true
+leisure <- us_employment |>
+  filter(Title == "Leisure and Hospitality", year(Month) >= 2001) |>
+  mutate(Employed = Employed / 1000) |>
+  select(Month, Employed)
+
+leisure_fit <- leisure |>
+  model(
+    arima012011 = ARIMA(Employed ~ pdq(0, 1, 2) + PDQ(0, 1, 1)),
+    arima210011 = ARIMA(Employed ~ pdq(2, 1, 0) + PDQ(0, 1, 1)),
+    arima210111 = ARIMA(Employed ~ pdq(2, 1, 0) + PDQ(1, 1, 1))
+  )
+
+glance(leisure_fit) |>
+  arrange(AICc) |>
+  select(.model, sigma2, log_lik, AIC, AICc, BIC)
+```
+
+###
+
+Because all three models apply identical differencing (`d = 1, D = 1`), their likelihoods are directly comparable: `arima210111` achieves the lowest `AICc` (`-780.`, `sigma2 = 0.00142`), improving by roughly `4` AICc points over `arima210011` (`-776.`) and `5` points over `arima012011` (`-775.`).
+
+### Exercise 4
+
+Replace the code in that chunk so that it checks the innovation residuals of `arima210111` on `leisure` with a lag-24 Ljung-Box test using `dof = 4` (for $p + q + P + Q = 2 + 0 + 1 + 1 = 4$ estimated ARMA parameters), and prints `Month`, point forecast `.mean`, and 80% and 95% prediction intervals at horizons `1`, `12`, and `36` from a 36-month forecast. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it checks the innovation residuals of arima210111 on leisure with a lag-24 Ljung-Box test using dof = 4 (for p + q + P + Q = 4 estimated ARMA parameters), and prints Month, point forecast .mean, and 80% and 95% prediction intervals at horizons 1, 12, and 36 from a 36-month forecast. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-4-answer
+#| echo: true
+leisure <- us_employment |>
+  filter(Title == "Leisure and Hospitality", year(Month) >= 2001) |>
+  mutate(Employed = Employed / 1000) |>
+  select(Month, Employed)
+
+leisure_best <- leisure |>
+  model(arima210111 = ARIMA(Employed ~ pdq(2, 1, 0) + PDQ(1, 1, 1)))
+
+augment(leisure_best) |>
+  features(.innov, ljung_box, lag = 24, dof = 4)
+
+leisure_best |>
+  forecast(h = 36) |>
+  hilo(level = c(80, 95)) |>
+  as_tibble() |>
+  slice(c(1, 12, 36)) |>
+  select(Month, .mean, `80%`, `95%`)
+```
+
+###
+
+The portmanteau check easily passes (`lb_stat = 16.6` on $24 - 4 = 20$ degrees of freedom, `lb_pvalue = 0.680`), and double differencing projects rising employment even without a constant—from `16.7` million in `2019 Oct` (`95%` interval `[16.64, 16.78]`) to `17.9` million by `2022 Sep` (`[16.80, 18.96]`).
+
+### Exercise 5
+
+Turn to monthly Australian corticosteroid drug expenditure (`ATC2 == "H02"` in `PBS`), summed into millions of Australian dollars (`Cost` divided by `1e6` after summing monthly outlays) from July `1991` to June `2008`. Replace the code in that chunk so that it fits three zero-constant seasonal models on `log(Cost)` that all share `d = 0` and `D = 1`—`arima300_210` with `(3, 0, 0)(2, 1, 0)`, `arima301_111` with `(3, 0, 1)(1, 1, 1)`, and `arima301_012` with `(3, 0, 1)(0, 1, 2)`—and ranks them by `AICc`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-5
+#| echo: false
+learnr2::question(
+  "Turn to monthly Australian corticosteroid drug expenditure (ATC2 == \"H02\" in PBS), summed into millions of Australian dollars (Cost divided by 1e6 after summing monthly outlays) from July 1991 to June 2008. Replace the code in that chunk so that it fits three zero-constant seasonal models on log(Cost) that all share d = 0 and D = 1—arima300_210 with (3, 0, 0)(2, 1, 0), arima301_111 with (3, 0, 1)(1, 1, 1), and arima301_012 with (3, 0, 1)(0, 1, 2)—and ranks them by AICc. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-5-answer
+#| echo: true
+h02 <- PBS |>
+  filter(ATC2 == "H02") |>
+  as_tibble() |>
+  summarise(Cost = sum(Cost) / 1e6, .by = Month) |>
+  arrange(Month) |>
+  as_tsibble(index = Month)
+
+h02 |>
+  model(
+    arima300_210 = ARIMA(log(Cost) ~ 0 + pdq(3, 0, 0) + PDQ(2, 1, 0)),
+    arima301_111 = ARIMA(log(Cost) ~ 0 + pdq(3, 0, 1) + PDQ(1, 1, 1)),
+    arima301_012 = ARIMA(log(Cost) ~ 0 + pdq(3, 0, 1) + PDQ(0, 1, 2))
+  ) |>
+  glance() |>
+  arrange(AICc) |>
+  select(.model, sigma2, log_lik, AIC, AICc, BIC)
+```
+
+###
+
+Starting from the PACF-suggested `(3,0,0)(2,1,0)` baseline (`AICc = -475.1`) and adding one non-seasonal MA term plus seasonal MA terms drops `AICc` by more than `10` points to `-485.5` for `arima301_012`.
+
+### Exercise 6
+
+Information criteria cannot compare a `d = 0, D = 1` specification against a `d = 1, D = 1` specification because differencing changes the observations entering the likelihood, whereas holdout test sets compare any forecast distributions fairly on the original scale. Replace the code in that chunk so that it trains two models on `h02` through `"2006 Jun"`—`d0_301_012` with zero constant and `(3, 0, 1)(0, 1, 2)` on `log(Cost)` versus `d1_210_011` with `(2, 1, 0)(0, 1, 1)` on `log(Cost)`—forecasts `"2 years"` (`July 2006`–`June 2008`), and compares `RMSE`, `MAE`, `MAPE`, and `MASE` on the back-transformed `Cost` scale. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-6
+#| echo: false
+learnr2::question(
+  "Information criteria cannot compare a d = 0, D = 1 specification against a d = 1, D = 1 specification because differencing changes the observations entering the likelihood, whereas holdout test sets compare any forecast distributions fairly on the original scale. Replace the code in that chunk so that it trains two models on h02 through \"2006 Jun\"—d0_301_012 with zero constant and (3, 0, 1)(0, 1, 2) on log(Cost) versus d1_210_011 with (2, 1, 0)(0, 1, 1) on log(Cost)—forecasts \"2 years\" (July 2006–June 2008), and compares RMSE, MAE, MAPE, and MASE on the back-transformed Cost scale. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-6-answer
+#| echo: true
+h02 <- PBS |>
+  filter(ATC2 == "H02") |>
+  as_tibble() |>
+  summarise(Cost = sum(Cost) / 1e6, .by = Month) |>
+  arrange(Month) |>
+  as_tsibble(index = Month)
+
+h02 |>
+  filter_index(. ~ "2006 Jun") |>
+  model(
+    d0_301_012 = ARIMA(log(Cost) ~ 0 + pdq(3, 0, 1) + PDQ(0, 1, 2)),
+    d1_210_011 = ARIMA(log(Cost) ~ pdq(2, 1, 0) + PDQ(0, 1, 1))
+  ) |>
+  forecast(h = "2 years") |>
+  accuracy(h02) |>
+  select(.model, RMSE, MAE, MAPE, MASE)
+```
+
+###
+
+Over the 24-month holdout window, both differencing choices deliver nearly identical accuracy on back-transformed monthly spending: `d0_301_012` achieves slightly lower `RMSE` (`0.0621` vs `0.0630` million AUD), while `d1_210_011` edges ahead on `MAE` (`0.0479` vs `0.0483`) and `MAPE` (`5.68%` vs `5.84%`).
+
+### Exercise 7
+
+Additive ETS models correspond to special unit-root ARIMA cases, whereas multiplicative ETS models and stationary ARIMA models belong to non-overlapping model families whose AICc values are never comparable. Replace the code in that chunk so that it filters `global_economy` to Australia (`Code == "AUS"`), scales `Population` into millions, builds expanding time-series cross-validation origins starting at `.init = 18` years in steps of `.step = 6` (excluding the final row), and compares 1-step-ahead `RMSE`, `MAE`, `MPE`, and `MAPE` between automatic `ETS` and automatic `ARIMA` on `Population`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-7
+#| echo: false
+learnr2::question(
+  "Additive ETS models correspond to special unit-root ARIMA cases, whereas multiplicative ETS models and stationary ARIMA models belong to non-overlapping model families whose AICc values are never comparable. Replace the code in that chunk so that it filters global_economy to Australia (Code == \"AUS\"), scales Population into millions, builds expanding time-series cross-validation origins starting at .init = 18 years in steps of .step = 6 (excluding the final row), and compares 1-step-ahead RMSE, MAE, MPE, and MAPE between automatic ETS and automatic ARIMA on Population. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-7-answer
+#| echo: true
+aus_economy <- global_economy |>
+  filter(Code == "AUS") |>
+  mutate(Population = Population / 1e6)
+
+aus_economy |>
+  slice(-n()) |>
+  stretch_tsibble(.init = 18, .step = 6) |>
+  model(
+    ets = ETS(Population),
+    arima = ARIMA(Population)
+  ) |>
+  forecast(h = 1) |>
+  accuracy(aus_economy) |>
+  select(.model, RMSE, MAE, MPE, MAPE)
+```
+
+###
+
+Across those expanding cross-validation horizons, exponential smoothing (`ets`) outperforms `arima` on every metric (`RMSE = 0.0815` vs `0.0980` million people and `MAPE = 0.297%` vs `0.326%`), tracking smooth demographic trend shifts more reliably.
+
+### Exercise 8
+
+Now compare seasonal `ARIMA` and `ETS` on quarterly Australian `Cement` output from `aus_production` starting in `"1988 Q1"`. Replace the code in that chunk so that it creates a training set ending in `"2007 Q4"`, fits `arima` as quarterly `(1, 0, 1)` with seasonal `(2, 1, 1)` and drift alongside multiplicative seasonal `ets` as ETS(M,N,M), prints the fitted model table, and binds their lag-8 innovation Ljung-Box test results (`dof = 5` for the five ARMA terms in `arima`, default `dof = 0` for `ets`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-8
+#| echo: false
+learnr2::question(
+  "Now compare seasonal ARIMA and ETS on quarterly Australian Cement output from aus_production starting in \"1988 Q1\". Replace the code in that chunk so that it creates a training set ending in \"2007 Q4\", fits arima as quarterly (1, 0, 1) with seasonal (2, 1, 1) and drift alongside multiplicative seasonal ets as ETS(M,N,M), prints the fitted model table, and binds their lag-8 innovation Ljung-Box test results (dof = 5 for the five ARMA terms in arima, default dof = 0 for ets). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-8-answer
+#| echo: true
+cement <- aus_production |>
+  select(Cement) |>
+  filter_index("1988 Q1" ~ .)
+
+cement_fit <- cement |>
+  filter_index(. ~ "2007 Q4") |>
+  model(
+    arima = ARIMA(Cement ~ 1 + pdq(1, 0, 1) + PDQ(2, 1, 1)),
+    ets = ETS(Cement ~ error("M") + trend("N") + season("M"))
+  )
+
+cement_fit
+bind_rows(
+  augment(cement_fit) |> filter(.model == "arima") |> features(.innov, ljung_box, lag = 8, dof = 5),
+  augment(cement_fit) |> filter(.model == "ets") |> features(.innov, ljung_box, lag = 8)
+)
+```
+
+###
+
+Automatic selection pairs quarterly `(1, 0, 1)` and seasonal `(2, 1, 1)` ARIMA with drift against multiplicative seasonal ETS(M,N,M), and both models leave clean white-noise innovations at lag 8 (`lb_pvalue = 0.853` for `arima` and `0.704` for `ets`).
+
+### Exercise 9
+
+Replace the code in that chunk so that it compares in-sample training accuracy and 10-quarter holdout test accuracy (`2008 Q1`–`2010 Q2`) across `RMSE`, `MAE`, `MAPE`, and `MASE` for those two `Cement` models fitted through `"2007 Q4"` (specifying the selected `ARIMA(1,0,1)(2,1,1)` with drift and `ETS(M,N,M)` structures directly for fast evaluation). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it compares in-sample training accuracy and 10-quarter holdout test accuracy (2008 Q1–2010 Q2) across RMSE, MAE, MAPE, and MASE for those two Cement models fitted through \"2007 Q4\" (specifying the selected ARIMA(1,0,1)(2,1,1) with drift and ETS(M,N,M) structures directly for fast evaluation). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-9-answer
+#| echo: true
+cement <- aus_production |>
+  select(Cement) |>
+  filter_index("1988 Q1" ~ .)
+
+cement_fit <- cement |>
+  filter_index(. ~ "2007 Q4") |>
+  model(
+    arima = ARIMA(Cement ~ 1 + pdq(1, 0, 1) + PDQ(2, 1, 1)),
+    ets = ETS(Cement ~ error("M") + trend("N") + season("M"))
+  )
+
+bind_rows(
+  cement_fit |> accuracy(),
+  cement_fit |> forecast(h = 10) |> accuracy(cement)
+) |>
+  select(.model, .type, RMSE, MAE, MAPE, MASE)
+```
+
+###
+
+On the 10-quarter holdout period (`2008 Q1`–`2010 Q2`), seasonal `arima` edges out multiplicative `ets` on every error measure (`RMSE = 216.` vs `222.` thousand tonnes, `MAE = 186.` vs `191.`, `MAPE = 8.68%` vs `8.85%`, and `MASE = 1.27` vs `1.30`).
+
+### Exercise 10
+
+Refit that winning quarterly `(1, 0, 1)` and seasonal `(2, 1, 1)` ARIMA with drift specification to the complete `"1988 Q1"`–`"2010 Q2"` `Cement` series and plot 3-year (`12`-quarter) forecasts alongside the historical data. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-10
+#| echo: false
+learnr2::question(
+  "Refit that winning quarterly (1, 0, 1) and seasonal (2, 1, 1) ARIMA with drift specification to the complete \"1988 Q1\"–\"2010 Q2\" Cement series and plot 3-year (12-quarter) forecasts alongside the historical data. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-10-answer
+#| echo: true
+#| fig-alt: "Quarterly time-series chart of Australian cement production from 1988 Q1 to 2010 Q2 with 12-quarter seasonal ARIMA forecasts through 2013 Q2. Historical production climbs from roughly 1,500 to 2,400 thousand tonnes with regular quarterly dips in Q1, and the forecast extends both the upward drift and quarterly seasonal pattern toward 2,510 thousand tonnes in 2013 Q2."
+cement <- aus_production |>
+  select(Cement) |>
+  filter_index("1988 Q1" ~ .)
+
+cement |>
+  model(arima = ARIMA(Cement ~ 1 + pdq(1, 0, 1) + PDQ(2, 1, 1))) |>
+  forecast(h = "3 years") |>
+  autoplot(cement) +
+  labs(
+    title = "Australian Quarterly Cement Production and 3-Year Seasonal ARIMA Forecasts",
+    x = "Quarter",
+    y = "Output (thousand tonnes)"
+  )
+```
+
+###
+
+Combining seasonal differencing $(1 - B^4)$ with a positive constant projects steady upward drift while preserving sharp Q1 summer-holiday troughs, forecasting `2,470` thousand tonnes in `2010 Q3` and `2,510` thousand tonnes (`95%` interval `[2,128, 2,893]`) by `2013 Q2`.
+
+### Exercise 11
+
+Replace the code in that chunk so that it builds a polished publication-quality forecast plot for monthly US `"Leisure and Hospitality"` employment: fit the `(2, 1, 0)` and monthly seasonal `(1, 1, 1)` ARIMA specification to `Employed` (in millions) from `2001` through `2019`, forecast `36` months (`2019 Oct`–`2022 Sep`), plot historical data from January `2010` onward so seasonal peaks and 80%/95% fan intervals are crisp, format the y-axis with `"M"` suffixes, and include an informative title, subtitle, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it builds a polished publication-quality forecast plot for monthly US \"Leisure and Hospitality\" employment: fit the (2, 1, 0) and monthly seasonal (1, 1, 1) ARIMA specification to Employed (in millions) from 2001 through 2019, forecast 36 months (2019 Oct–2022 Sep), plot historical data from January 2010 onward so seasonal peaks and 80%/95% fan intervals are crisp, format the y-axis with \"M\" suffixes, and include an informative title, subtitle, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-11-answer
+#| echo: true
+#| fig-alt: "Time-series chart of monthly US Leisure and Hospitality payrolls from January 2010 to September 2019 with a 36-month seasonal ARIMA(2,1,0)(1,1,1)[12] forecast through September 2022. Payrolls climb steadily from 13.0 million to 16.7 million with sharp annual summer peaks, and the forecast projects continued seasonal growth reaching nearly 18.0 million jobs by mid-2022 with gradually widening 80 and 95 percent intervals."
+leisure <- us_employment |>
+  filter(Title == "Leisure and Hospitality", year(Month) >= 2001) |>
+  mutate(Employed = Employed / 1000) |>
+  select(Month, Employed)
+
+leisure |>
+  model(arima = ARIMA(Employed ~ pdq(2, 1, 0) + PDQ(1, 1, 1))) |>
+  forecast(h = 36) |>
+  autoplot(leisure |> filter(year(Month) >= 2010)) +
+  scale_y_continuous(labels = label_number(suffix = "M", accuracy = 0.5)) +
+  labs(
+    title = "US Leisure and Hospitality Payrolls: 3-Year Seasonal ARIMA Projection",
+    subtitle = "ARIMA(2,1,0)(1,1,1)[12] trained on Jan 2001–Sep 2019 captures summer hiring peaks and post-2010 trend",
+    x = "Month",
+    y = "Employed workers (millions)",
+    caption = "Source: US Bureau of Labor Statistics via fpp3::us_employment; shaded bands show 80% and 95% prediction intervals."
+  ) +
+  theme_minimal(base_size = 11)
+```
+
+###
+
+Double differencing $(1 - B)(1 - B^{12})$ carries forward both the `~0.4` million annual growth pace and the summer-to-winter seasonal amplitude, while reminding forecasters that ARIMA prediction intervals assume historical regimes persist without structural shocks like `2020`.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare seasonal ARIMA and ETS forecast performance
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: seasonal-arima-and-comparing-model-classes-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare seasonal ARIMA and ETS forecast performance In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+9b31d4e (HEAD -> main, origin/main) Compare seasonal ARIMA and ETS forecast performance
+a4c8e19 Model stationarity and non-seasonal ARIMA forecasts
+2f91b03 Initial commit
+```
+
+###
+
+Combining unit root diagnostics, correlogram order guesses, AICc refinement within fixed differencing orders, portmanteau residual checks, and out-of-sample evaluation gives you a complete workflow for comparing ARIMA and ETS models.
+
+## Summary
+
+This tutorial covered [Chapter 9: ARIMA Models](https://otexts.com/fpp3/arima.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You have learned how to diagnose unit roots and select ordinary and seasonal differencing orders, identify AR and MA terms from ACF and PACF plots, refine non-seasonal and seasonal ARIMA models with AICc and innovation portmanteau checks, and benchmark ARIMA against ETS using cross-validation and holdout test sets.
+
+For algorithmic details on stepwise order selection and unit root heuristics, consult Rob J Hyndman and Yeasmin Khandakar's 2008 [Journal of Statistical Software paper on automated ARIMA modeling](https://www.jstatsoft.org/article/view/v027i03) and explore the official **[fable](https://fable.tidyverts.org/)** and **[feasts](https://feasts.tidyverts.org/)** package documentation.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/arima-models/blob/main/analysis.qmd`.
+
+###
+
+Keeping `analysis.qmd` under version control documents every transformation, differencing decision, and residual check behind your published forecasts.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/arima-models/`.
+
+###
+
+In the next chapter, dynamic regression models combine external predictor variables with ARIMA error structures so you can model causal covariates and serial autocorrelation simultaneously.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "arima-models")
+```
