@@ -30,7 +30,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers [Chapter 3: Time Series Decomposition](https://otexts.com/fpp3/decomposition.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn how to adjust historical series for population growth, price inflation, and changing variance, smooth noisy trajectories with symmetric and centered moving averages, and separate trend-cycle, seasonal, and remainder components with classical and STL decompositions.
+This tutorial covers [Chapter 3: Time Series Decomposition](https://otexts.com/fpp3/decomposition.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You will learn to adjust series for population, inflation, and changing variance, to smooth them with moving averages, and to split them into trend-cycle, seasonal, and remainder parts with classical and STL decompositions. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -68,7 +68,7 @@ analysis_files
 
 ###
 
-Decomposing an observed series $y_t$ typically merges long-run drift and multi-year business waves into one *trend-cycle* term $T_t$, alongside a repeating *seasonal* term $S_t$ and an irregular *remainder* $R_t$.
+A decomposition splits a series into a trend-cycle, a seasonal part, and a remainder. The trend-cycle combines the long-run trend with slower cycles that have no fixed length.
 
 ### Exercise 2
 
@@ -101,11 +101,11 @@ Loading **fpp3** attaches **[tsibble](https://tsibble.tidyverts.org/)**, **[tsib
 
 ## Adjustments, Transformations, and Moving Averages
 
-Removing known sources of variation—such as population growth, unequal trading days, general inflation, or level-dependent volatility—simplifies historical patterns before any decomposition is fit. Moving averages then estimate smooth trend-cycles by averaging neighboring periods with symmetric weights.
+Adjusting for population growth, inflation, and swings that grow with the level makes a series simpler to decompose. Moving averages then estimate its trend-cycle.
 
 ### Exercise 1
 
-Add a chunk to `analysis.qmd` that filters `global_economy` to `Country == "Australia"` in `Year` values `1960`, `1990`, and `2017`, computes per-capita output `gdp_per_cap = GDP / Population`, and selects `Country`, `Year`, `GDP`, `Population`, and `gdp_per_cap`. Render.
+Add a chunk that shows Australia's `GDP`, `Population`, and GDP per person in `global_economy` for 1960, 1990, and 2017. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -113,7 +113,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: adjustments-transformations-and-moving-averages-1
 #| echo: false
 learnr2::question(
-  "Add a chunk to analysis.qmd that filters global_economy to Country == \"Australia\" in Year values 1960, 1990, and 2017, computes per-capita output gdp_per_cap = GDP / Population, and selects Country, Year, GDP, Population, and gdp_per_cap. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a chunk that shows Australia's GDP, Population, and GDP per person in global_economy for 1960, 1990, and 2017. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -132,11 +132,11 @@ global_economy |>
 
 ###
 
-Australia's population more than doubled from `10,276,477` in 1960 to `24,598,933` in 2017, while nominal output per person climbed roughly thirtyfold from `\$1,807` to `\$53,800` US dollars (`\$18,215` in 1990). Dividing macro or healthcare totals by population separates per-person change from pure demographic growth, just as dividing monthly sales by trading days removes calendar-length noise.
+Australia's population more than doubled between 1960 and 2017, while GDP per person rose from \$1,807 to \$53,800. Dividing by population separates growth per person from growth in the number of people.
 
 ### Exercise 2
 
-Replace the code in that chunk so that it drops rows with missing `GDP` or `Population` across all of `global_economy`, computes `gdp_per_cap = GDP / Population`, converts the result to a regular tibble, and keeps the 5 country-year rows with the highest `gdp_per_cap` showing `Country`, `Year`, `gdp_per_cap`, and `Population`. Render.
+Replace the code in that chunk so that it finds the 5 country-years in all of `global_economy` with the highest GDP per person, skipping missing values. Show `Population` too. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -144,7 +144,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: adjustments-transformations-and-moving-averages-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk so that it drops rows with missing GDP or Population across all of global_economy, computes gdp_per_cap = GDP / Population, converts the result to a regular tibble, and keeps the 5 country-year rows with the highest gdp_per_cap showing Country, Year, gdp_per_cap, and Population. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it finds the 5 country-years in all of global_economy with the highest GDP per person, skipping missing values. Show Population too. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -165,11 +165,11 @@ global_economy |>
 
 ###
 
-European microstates hold all five global records: Monaco reached `\$185,153` per resident in 2014 (`38,132` people) and `\$180,640` in 2008, while Liechtenstein reached `\$179,308` in 2014 (`37,127` people) because cross-border commuters contribute to GDP without counting in resident population.
+Two tiny European states hold all five top spots, led by Monaco at \$185,153 per person in 2014. Commuters from across the border add to their GDP without counting in their population.
 
 ### Exercise 3
 
-Financial series stated in nominal currency mix real volume shifts with general price inflation, so we deflate $y_t$ to base-year dollars via $y_t / z_t \times z_{\text{base}}$ using a price index $z_t$. Replace the code in that chunk so that it filters `aus_retail` to `Industry == "Newspaper and book retailing"`, sums monthly `Turnover` by calendar `Year`, inner-joins Australian `CPI` from `global_economy` (`Code == "AUS"`), computes `real_turnover_2010 = Turnover / CPI * 100`, and displays `Year` values `1982`, `1989`, `1999`, `2009`, `2010`, and `2017`. Render.
+Replace the code in that chunk so that it totals `"Newspaper and book retailing"` turnover in `aus_retail` by year, joins Australia's `CPI` from `global_economy`, and adds turnover in 2010 dollars. Show 1982, 1989, 1999, 2009, 2010, and 2017. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -177,7 +177,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: adjustments-transformations-and-moving-averages-3
 #| echo: false
 learnr2::question(
-  "Financial series stated in nominal currency mix real volume shifts with general price inflation, so we deflate y_t to base-year dollars via y_t / z_t * z_base using a price index z_t. Replace the code in that chunk so that it filters aus_retail to Industry == \"Newspaper and book retailing\", sums monthly Turnover by calendar Year, inner-joins Australian CPI from global_economy (Code == \"AUS\"), computes real_turnover_2010 = Turnover / CPI * 100, and displays Year values 1982, 1989, 1999, 2009, 2010, and 2017. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it totals \"Newspaper and book retailing\" turnover in aus_retail by year, joins Australia's CPI from global_economy, and adds turnover in 2010 dollars. Show 1982, 1989, 1999, 2009, 2010, and 2017. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -202,11 +202,11 @@ aus_retail |>
 
 ###
 
-Because Australian `CPI` equals `100` in 2010, `real_turnover_2010` expresses every year in constant 2010 Australian dollars (`\$4,586` million in 2010 in both columns). Nominal print sales appeared to climb from `\$2,859` million in 1989 to `\$4,586` million in 2010, yet real 2010-dollar revenue actually shrank from `\$5,133` million in 1989 to `\$4,586` million in 2010 and `\$2,728` million in 2017.
+Australia's CPI is 100 in 2010, so dividing by CPI and multiplying by 100 restates every year in 2010 dollars. In those dollars, turnover fell from \$5,133 million in 1989 to \$2,728 million in 2017.
 
 ### Exercise 4
 
-Update that chunk to convert the joined annual Australian `"Newspaper and book retailing"` table (`1982`–`2017`) to a tibble and summarize `peak_nominal_year`, `max_nominal`, `peak_real_year`, and `max_real` so we can compare when revenue peaked before and after CPI deflation. Render.
+Change that chunk so that it reports the year and value of the peak in nominal turnover and of the peak in real turnover, 1982 through 2017. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -214,7 +214,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: adjustments-transformations-and-moving-averages-4
 #| echo: false
 learnr2::question(
-  "Update that chunk to convert the joined annual Australian \"Newspaper and book retailing\" table (1982-2017) to a tibble and summarize peak_nominal_year, max_nominal, peak_real_year, and max_real so we can compare when revenue peaked before and after CPI deflation. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change that chunk so that it reports the year and value of the peak in nominal turnover and of the peak in real turnover, 1982 through 2017. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -245,11 +245,11 @@ aus_retail |>
 
 ###
 
-Unadjusted figures suggest Australian print retail grew until `2008` (`\$4,748` million), whereas CPI-adjusted revenue peaked 24 years earlier in `1984` at `\$5,259` million in 2010 dollars—long before internet media arrived.
+Nominal turnover peaked in 2008, but real turnover peaked 24 years earlier, in 1984, at \$5,259 million in 2010 dollars. Inflation hid a long decline.
 
 ### Exercise 5
 
-When seasonal swings widen as the level of a positive series rises, a Box-Cox power transformation stabilizes variance using natural logarithms at $\lambda = 0$ or $(y^\lambda - 1) / \lambda$ when $\lambda \neq 0$ (extended with signed powers if negatives occur). Replace the code in that chunk so that it computes Guerrero's automatic $\lambda$ on quarterly `Gas` in `aus_production`, applies the Box-Cox transformation with that $\lambda$ to `Gas` for quarters before `2010`, groups by `decade` (`1950`, `1960`, ..., `2000`), and summarizes `lambda = lam`, quarter count `n_qtrs`, raw interquartile range `raw_iqr`, and transformed interquartile range `bc_iqr`. Render.
+Replace the code in that chunk so that it finds the Box-Cox $\lambda$ that Guerrero's method picks for `Gas` in `aus_production`, transforms `Gas` with it, and compares the interquartile range of raw and transformed `Gas` by decade, before 2010. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -257,7 +257,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: adjustments-transformations-and-moving-averages-5
 #| echo: false
 learnr2::question(
-  "When seasonal swings widen as the level of a positive series rises, a Box-Cox power transformation stabilizes variance using natural logarithms at lambda = 0 or (y^lambda - 1) / lambda when lambda != 0 (extended with signed powers if negatives occur). Replace the code in that chunk so that it computes Guerrero's automatic lambda on quarterly Gas in aus_production, applies the Box-Cox transformation with that lambda to Gas for quarters before 2010, groups by decade (1950, 1960, ..., 2000), and summarizes lambda = lam, quarter count n_qtrs, raw interquartile range raw_iqr, and transformed interquartile range bc_iqr. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it finds the Box-Cox lambda that Guerrero's method picks for Gas in aus_production, transforms Gas with it, and compares the interquartile range of raw and transformed Gas by decade, before 2010. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -286,11 +286,11 @@ aus_production |>
 
 ###
 
-Guerrero's criterion picks $\lambda = 0.110$ (just above a natural logarithm at $\lambda = 0$, whereas $\lambda = 1$ shifts $y_t - 1$ downward without altering shape). Raw quarterly `Gas` interquartile spread balloons from `1.25` petajoules in the 1950s to `39.0` in the 2000s, while Box-Cox spread stays near `0.34`–`0.39` across every full decade from the 1960s (`0.363`) to the 2000s (`0.341`), except during the 1970s natural-gas pipeline transition (`0.816`).
+Guerrero's method picks $\lambda = 0.110$, close to a log, which is $\lambda = 0$. The raw spread grows from 1.25 to 39.0 petajoules between the 1950s and the 2000s, while the transformed spread stays roughly level apart from the 1970s.
 
 ### Exercise 6
 
-A symmetric moving average of odd order $m = 2k + 1$ estimates the trend-cycle $\hat{T}_t$ by averaging $y_t$ with $k$ observations before and $k$ after. Replace the code in that chunk so that it filters `global_economy` to `Country == "Australia"`, computes centered 5-year (`ma_5`, $k = 2$) and 9-year (`ma_9`, $k = 4$) moving averages of `Exports`, and prints the first 6 rows (`1960`–`1965`) showing `Year`, `Exports`, `ma_5`, and `ma_9`. Render.
+Replace the code in that chunk so that it adds centered 5-year and 9-year moving averages of Australia's `Exports` in `global_economy`, and shows the first 6 years. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -298,7 +298,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: adjustments-transformations-and-moving-averages-6
 #| echo: false
 learnr2::question(
-  "A symmetric moving average of odd order m = 2k + 1 estimates the trend-cycle by averaging y_t with k observations before and k after. Replace the code in that chunk so that it filters global_economy to Country == \"Australia\", computes centered 5-year (ma_5, k = 2) and 9-year (ma_9, k = 4) moving averages of Exports, and prints the first 6 rows (1960-1965) showing Year, Exports, ma_5, and ma_9. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it adds centered 5-year and 9-year moving averages of Australia's Exports in global_economy, and shows the first 6 years. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -323,11 +323,11 @@ global_economy |>
 
 ###
 
-Each $m$-MA loses $k = (m - 1)/2$ observations at both ends (`2` years for `ma_5` and `4` years for `ma_9`), and higher orders produce smoother curves: when Australian exports spiked to `14.9%` of GDP in 1964, `ma_5` tempered the estimate to `13.6%` and `ma_9` smoothed it further to `13.2%`.
+A longer moving average is smoother but loses more years at each end, 4 for the 9-year average. It turns the 1964 spike of 14.9 percent of GDP into 13.2.
 
 ### Exercise 7
 
-Quarterly and monthly series have even seasonal periods ($m = 4$ or $m = 12$), so an $m$-term average sits halfway between dates unless we apply a 2-period average on top (`2x4-MA` or `2x12-MA`). Replace the code in that chunk so that it filters `aus_production` to `1992` onward, selects `Quarter` and `Beer`, computes `ma_4` (`1` lag, current, and `2` leads), `ma_2x4` (mean of the prior and current `ma_4`), and `weighted_5` with weights `[1/8, 1/4, 1/4, 1/4, 1/8]`, and prints the first 6 quarters (`1992 Q1`–`1993 Q2`). Render.
+Replace the code in that chunk so that it takes quarterly `Beer` in `aus_production` from 1992 on and adds a 4-quarter moving average, a 2-by-4 moving average of that, and a 5-quarter average with weights 1/8, 1/4, 1/4, 1/4, 1/8. Show the first 6 quarters. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -335,7 +335,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: adjustments-transformations-and-moving-averages-7
 #| echo: false
 learnr2::question(
-  "Quarterly and monthly series have even seasonal periods (m = 4 or m = 12), so an m-term average sits halfway between dates unless we apply a 2-period average on top (2x4-MA or 2x12-MA). Replace the code in that chunk so that it filters aus_production to 1992 onward, selects Quarter and Beer, computes ma_4 (1 lag, current, and 2 leads), ma_2x4 (mean of the prior and current ma_4), and weighted_5 with weights [1/8, 1/4, 1/4, 1/4, 1/8], and prints the first 6 quarters (1992 Q1-1993 Q2). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it takes quarterly Beer in aus_production from 1992 on and adds a 4-quarter moving average, a 2-by-4 moving average of that, and a 5-quarter average with weights 1/8, 1/4, 1/4, 1/4, 1/8. Show the first 6 quarters. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -360,11 +360,11 @@ aus_production |>
 
 ###
 
-`ma_2x4` and `weighted_5` match identically (`450.0` megaliters in `1992 Q3`, `450.1` in `1992 Q4`, and `450.2` in `1993 Q1`) because averaging two adjacent 4-quarter windows assigns `1/4` weight to each of the three inner quarters and `1/8 + 1/8 = 1/4` combined weight to the two outer quarters from the fourth season, eliminating quarterly seasonality.
+A 4-quarter average falls between two quarters, so averaging two neighboring ones centers it. The result equals the weighted average, with 1/8 on each end quarter, and it removes the quarterly seasonality.
 
 ### Exercise 8
 
-Apply the monthly analog—a centered `2x12-MA` with weights `1/24` at lags $\pm 6$ and `1/12` at lags $-5$ through $+5$—to US retail employment. Replace the code in that chunk so that it filters `us_employment` to `Title == "Retail Trade"` from `1990` onward, computes `ma_2x12` using those 13 symmetric weights, and prints the first 10 months (`1990 Jan`–`1990 Oct`) with `Month`, `Employed`, and `ma_2x12`. Render.
+Replace the code in that chunk so that it adds a centered 2-by-12 moving average to `"Retail Trade"` in `us_employment` from 1990 on, and shows the first 10 months. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -372,7 +372,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: adjustments-transformations-and-moving-averages-8
 #| echo: false
 learnr2::question(
-  "Apply the monthly analog—a centered 2x12-MA with weights 1/24 at lags +/- 6 and 1/12 at lags -5 through +5—to US retail employment. Replace the code in that chunk so that it filters us_employment to Title == \"Retail Trade\" from 1990 onward, computes ma_2x12 using those 13 symmetric weights, and prints the first 10 months (1990 Jan-1990 Oct) with Month, Employed, and ma_2x12. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it adds a centered 2-by-12 moving average to \"Retail Trade\" in us_employment from 1990 on, and shows the first 10 months. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -394,11 +394,11 @@ us_employment |>
 
 ###
 
-Because a `2x12-MA` spans 13 consecutive months (`6` before and `6` after), `1990 Jan` through `1990 Jun` are `NA`, and the smooth trend-cycle begins in `1990 Jul` at `13,178` thousand jobs before edging down to `13,117` thousand in `1990 Oct` as the 1990–1991 recession took hold.
+A 2-by-12 moving average spans 13 months, 6 on each side, so the first 6 months have no value. The trend-cycle starts at 13,178 thousand jobs in July 1990.
 
 ### Exercise 9
 
-Replace the code in that chunk with a two-panel vertical facet line plot of `aus_production` comparing raw quarterly `Gas` (petajoules) against Guerrero Box-Cox transformed `Gas` ($\lambda = 0.110$) across `1956 Q1`–`2010 Q2` with free y-scales. Render.
+Replace the code in that chunk with a plot of `Gas` in `aus_production`, raw and Box-Cox transformed, in two stacked panels with their own y-axes. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -406,7 +406,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: adjustments-transformations-and-moving-averages-9
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with a two-panel vertical facet line plot of aus_production comparing raw quarterly Gas (petajoules) against Guerrero Box-Cox transformed Gas (lambda = 0.110) across 1956 Q1-2010 Q2 with free y-scales. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a plot of Gas in aus_production, raw and Box-Cox transformed, in two stacked panels with their own y-axes. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -439,11 +439,11 @@ aus_production |>
 
 ###
 
-On the raw petajoule scale, winter peaks tower over summer troughs by ~`50` petajoules in the 2000s versus less than `2` petajoules in the 1960s, whereas the Guerrero Box-Cox curve ($\lambda = 0.110$) equalizes seasonal wave heights so an additive model can fit the entire post-1970 era.
+On the raw scale the seasonal swings grow from under 2 petajoules in the 1960s to about 50 in the 2000s. On the Box-Cox scale they stay about the same size after 1970, so an additive model can fit them.
 
 ### Exercise 10
 
-Replace the code in that chunk so that it plots annual Australian `"Newspaper and book retailing"` turnover (`1982`–`2017`) comparing `Nominal` and `Real (2010 CPI-Adjusted)` turnover on one line chart mapped by color. Render.
+Replace the code in that chunk with a line chart of annual `"Newspaper and book retailing"` turnover, nominal and real, with one color for each. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -451,7 +451,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: adjustments-transformations-and-moving-averages-10
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk so that it plots annual Australian \"Newspaper and book retailing\" turnover (1982-2017) comparing Nominal and Real (2010 CPI-Adjusted) turnover on one line chart mapped by color. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a line chart of annual \"Newspaper and book retailing\" turnover, nominal and real, with one color for each. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -481,11 +481,11 @@ aus_retail |>
 
 ###
 
-Plotting both series on the same dollar scale highlights `2010` (`\$4,586` million) as the exact crossover year where `CPI = 100`: inflation understated real purchasing power before 2010 and overstated it afterward.
+The two lines cross in 2010, at \$4,586 million, because CPI is 100 that year. Before 2010 real turnover is above nominal, and after it, below.
 
 ### Exercise 11
 
-Improve that Australian print-media retail plot to publication quality. Format the y-axis in millions of dollars (such as `\$5,000M`), mark the `2010` CPI base year with a subtle vertical dashed reference line, use distinct colorblind-safe colors, apply a minimal theme, and add an informative title, a subtitle contrasting the `1984` real peak (`\$5,259M`) with the `2008` nominal peak (`\$4,748M`), clear axis and legend labels, and a source caption naming `aus_retail` and `global_economy`. Render.
+Improve the plot. Show the y-axis in millions of dollars, mark 2010 with a dashed line, and use colorblind-safe colors. Add a title, a subtitle that states the main finding, axis and legend labels, a caption naming the sources, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -493,7 +493,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: adjustments-transformations-and-moving-averages-11
 #| echo: false
 learnr2::question(
-  "Improve that Australian print-media retail plot to publication quality. Format the y-axis in millions of dollars (such as $5,000M), mark the 2010 CPI base year with a subtle vertical dashed reference line, use distinct colorblind-safe colors, apply a minimal theme, and add an informative title, a subtitle contrasting the 1984 real peak ($5,259M) with the 2008 nominal peak ($4,748M), clear axis and legend labels, and a source caption naming aus_retail and global_economy. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show the y-axis in millions of dollars, mark 2010 with a dashed line, and use colorblind-safe colors. Add a title, a subtitle that states the main finding, axis and legend labels, a caption naming the sources, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -539,9 +539,34 @@ aus_retail |>
 
 ###
 
-Adjusting nominal money series with an appropriate price index prevents decades of cumulative inflation from disguising structural industry contraction as healthy growth.
+Deflating a money series by a price index keeps inflation from passing off a shrinking industry as a growing one. Real turnover fell from \$5,259 million in 1984 to \$2,728 million in 2017.
 
 ### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: adjustments-transformations-and-moving-averages-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows annual Australian newspaper and book retail turnover from 1982 to 2017, in nominal and in 2010 dollars. Real turnover peaked in 1984 at \$5,259 million, 24 years before nominal turnover peaked in 2008.
+
+###
+
+Nominal values are in each year's own dollars, while real values are in the dollars of one base year, here 2010. Only real values can be compared fairly across years.
+
+### Exercise 13
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -552,7 +577,7 @@ Adjust series for population, inflation, variance, and moving averages
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: adjustments-transformations-and-moving-averages-12
+#| label: adjustments-transformations-and-moving-averages-13
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Adjust series for population, inflation, variance, and moving averages In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -570,15 +595,15 @@ learnr2::question(
 
 ###
 
-Centered moving averages form Step 1 of classical decomposition, which paved the way for modern loess-based STL decomposition and official agency procedures.
+A centered moving average is the first step of classical decomposition. It estimates the trend-cycle before the seasonal part is calculated.
 
 ## Classical and STL Decomposition
 
-An *additive* decomposition writes $y_t = T_t + S_t + R_t$ when seasonal swings stay roughly constant in size, whereas a *multiplicative* decomposition writes $y_t = T_t \times S_t \times R_t$ (equivalent to an additive model on $\ln y_t$) when seasonal amplitude scales proportionally with the series level. This section contrasts 1920s classical decomposition with Cleveland et al.'s Loess-based STL algorithm across `us_employment`, `aus_production`, and `canadian_gas`.
+An *additive* decomposition suits seasonal swings that stay the same size, and a *multiplicative* one suits swings that grow with the level. This section compares classical and STL decompositions on `us_employment`, `aus_production`, and `canadian_gas`.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that filters `us_employment` to `Title == "Retail Trade"` from `1990` onward, drops `Series_ID`, fits an additive classical decomposition on `Employed`, extracts its decomposition table (`dable`), and displays the first 10 rows (`1990 Jan`–`1990 Oct`). Render.
+Start a new chunk that fits an additive classical decomposition to `"Retail Trade"` in `us_employment` from 1990 on, and shows the first 10 rows of its components. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -586,7 +611,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: classical-and-stl-decomposition-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that filters us_employment to Title == \"Retail Trade\" from 1990 onward, drops Series_ID, fits an additive classical decomposition on Employed, extracts its decomposition table (dable), and displays the first 10 rows (1990 Jan-1990 Oct). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that fits an additive classical decomposition to \"Retail Trade\" in us_employment from 1990 on, and shows the first 10 rows of its components. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -607,11 +632,11 @@ us_employment |>
 
 ###
 
-Classical additive decomposition uses a `2x12-MA` for `trend` (`13,178` thousand in `1990 Jul`), averages detrended monthly deviations within each calendar month (re-centered to sum to zero) to form `seasonal`, and subtracts both `trend` and `seasonal` from `Employed` to obtain `random` (`5.65` thousand in `1990 Jul`), leaving `trend` and `random` missing in `1990 Jan`–`1990 Jun`.
+Classical decomposition takes the trend from a 2-by-12 moving average, so the first 6 months have no trend or remainder. The seasonal part is the average deviation from trend in each calendar month.
 
 ### Exercise 2
 
-Replace the code in that chunk so that it extracts the additive classical `dable` for US `"Retail Trade"` employment (`1990`–`2019`), filters to the 12 months of `1991` as a plain tibble, and displays each month's abbreviated label alongside `seasonal`, `trend`, and `season_adjust` (`Employed - seasonal`). Render.
+Replace the code in that chunk so that it shows the seasonal, trend, and seasonally adjusted values for each month of 1991. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -619,7 +644,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: classical-and-stl-decomposition-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk so that it extracts the additive classical dable for US \"Retail Trade\" employment (1990-2019), filters to the 12 months of 1991 as a plain tibble, and displays each month's abbreviated label alongside seasonal, trend, and season_adjust (Employed - seasonal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it shows the seasonal, trend, and seasonally adjusted values for each month of 1991. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -641,11 +666,11 @@ us_employment |>
 
 ###
 
-Classical decomposition forces the exact same 12 monthly offsets onto every year from 1990 to 2019, dipping to `-273` thousand in February (`-253` in March) after holiday layoffs and surging to `+394` thousand in November and `+573` thousand in December (with all 12 offsets summing to `0`).
+Classical decomposition applies the same 12 monthly effects to every year, from -273 thousand jobs in February to +573 thousand in December. The 12 effects sum to zero.
 
 ### Exercise 3
 
-In a multiplicative classical decomposition, detrending divides each observation by its moving-average trend, seasonal ratios average to `1` (summing to $m$), and dividing out both trend and seasonality leaves the multiplicative `random` ratio. Replace the code in that chunk so that it takes the last 20 quarters (`2005 Q3`–`2010 Q2`) of `aus_production`, selects `Quarter` and `Gas`, fits a multiplicative classical decomposition on `Gas`, extracts its components, and prints the first 8 rows (`2005 Q3`–`2007 Q2`). Render.
+Replace the code in that chunk so that it fits a multiplicative classical decomposition to the last 20 quarters of `Gas` in `aus_production`, and shows the first 8 rows. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -653,7 +678,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: classical-and-stl-decomposition-3
 #| echo: false
 learnr2::question(
-  "In a multiplicative classical decomposition, detrending divides each observation by its moving-average trend, seasonal ratios average to 1 (summing to m), and dividing out both trend and seasonality leaves the multiplicative random ratio. Replace the code in that chunk so that it takes the last 20 quarters (2005 Q3-2010 Q2) of aus_production, selects Quarter and Gas, fits a multiplicative classical decomposition on Gas, extracts its components, and prints the first 8 rows (2005 Q3-2007 Q2). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it fits a multiplicative classical decomposition to the last 20 quarters of Gas in aus_production, and shows the first 8 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -674,19 +699,44 @@ aus_production |>
 
 ###
 
-Australian winter (`Q3`) carries a multiplicative seasonal index of `1.13` (`13%` above trend, so `Gas = 233` divides down to `season_adjust = 207` in `2006 Q3`), whereas summer (`Q1`) carries `0.875` (`12.5%` below trend), and the first two quarters (`2005 Q3`–`2005 Q4`) lack `trend` and `random` estimates.
+In a multiplicative decomposition each seasonal effect is a ratio to the trend. The winter index of 1.13 means gas output runs 13 percent above trend in the third quarter.
 
 ### Exercise 4
 
-Test how a single extreme outlier distorts classical decomposition compared with robust STL. Replace the code in that chunk so that it takes the final 20 quarters of `aus_production`, adds `300` petajoules to the 10th row (`2007 Q4`) to create `Gas_spike`, fits both an additive classical decomposition (`cl`) and a robust periodic STL decomposition (`stl_rob`), extracts components, and displays `.model`, `Quarter`, `Gas_spike`, `trend`, and `season_adjust` across `2007 Q2`–`2008 Q2`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what does a seasonal index of 1.13 mean in a multiplicative decomposition?
 
 ```{r}
 #| label: classical-and-stl-decomposition-4
 #| echo: false
 learnr2::question(
-  "Test how a single extreme outlier distorts classical decomposition compared with robust STL. Replace the code in that chunk so that it takes the final 20 quarters of aus_production, adds 300 petajoules to the 10th row (2007 Q4) to create Gas_spike, fits both an additive classical decomposition (cl) and a robust periodic STL decomposition (stl_rob), extracts components, and displays .model, Quarter, Gas_spike, trend, and season_adjust across 2007 Q2-2008 Q2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what does a seasonal index of 1.13 mean in a multiplicative decomposition?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+It means that season runs 13 percent above the trend. In the gas data, third-quarter output is about 1.13 times the trend.
+
+###
+
+A multiplicative decomposition of a series is the same as an additive decomposition of its log. Taking logs first is a common way to handle swings that grow with the level.
+
+### Exercise 5
+
+Replace the code in that chunk so that it adds 300 to the 10th of those 20 `Gas` values, 2007 Q4. On the result, compare an additive classical decomposition with a robust STL that has a fixed seasonal pattern, 2007 Q2 through 2008 Q2. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: classical-and-stl-decomposition-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it adds 300 to the 10th of those 20 Gas values, 2007 Q4. On the result, compare an additive classical decomposition with a robust STL that has a fixed seasonal pattern, 2007 Q2 through 2008 Q2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -695,7 +745,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: classical-and-stl-decomposition-4-answer
+#| label: classical-and-stl-decomposition-5-answer
 #| echo: true
 gas_20 <- aus_production |>
   tail(20) |>
@@ -714,19 +764,19 @@ gas_20 |>
 
 ###
 
-In `cl`, one `+300` spike in `2007 Q4` (`505` petajoules) inflates the `2x4-MA` `trend` to `294` across three straight quarters (`2007 Q3`–`2008 Q1`) and warps every Q4 seasonal effect (`season_adjust = 465`), whereas `stl_rob` downweights the outlier so `trend` glides smoothly (`215`, `217`, `218`) and neighboring seasonally adjusted values (`215` and `218`) stay clean.
+The single spike lifts the classical trend to 294 for three quarters and distorts every fourth-quarter seasonal effect. Robust STL downweights the outlier, so its trend stays between 215 and 218.
 
-### Exercise 5
+### Exercise 6
 
-Turn to STL (*Seasonal and Trend decomposition using Loess*) on the full US `"Retail Trade"` series (`1990 Jan`–`2019 Sep`). Replace the code in that chunk so that it fits the default automated STL decomposition on `Employed`, extracts its `dable`, and prints the first 6 rows (`1990 Jan`–`1990 Jun`). Render.
+Replace the code in that chunk so that it fits a default STL decomposition to `"Retail Trade"` from 1990 on, and shows the first 6 rows. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: classical-and-stl-decomposition-5
+#| label: classical-and-stl-decomposition-6
 #| echo: false
 learnr2::question(
-  "Turn to STL (Seasonal and Trend decomposition using Loess) on the full US \"Retail Trade\" series (1990 Jan-2019 Sep). Replace the code in that chunk so that it fits the default automated STL decomposition on Employed, extracts its dable, and prints the first 6 rows (1990 Jan-1990 Jun). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it fits a default STL decomposition to \"Retail Trade\" from 1990 on, and shows the first 6 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -735,7 +785,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: classical-and-stl-decomposition-5-answer
+#| label: classical-and-stl-decomposition-6-answer
 #| echo: true
 us_employment |>
   filter(year(Month) >= 1990, Title == "Retail Trade") |>
@@ -747,19 +797,19 @@ us_employment |>
 
 ###
 
-Unlike classical moving averages, Loess local regressions estimate `trend`, `season_year`, and `remainder` all the way to both ends of the sample: in `1990 Jan`, `Employed` (`13,256` thousand) splits cleanly into `trend` (`13,288`), `season_year` (`-33.0`), and `remainder` (`0.836`), with `season_adjust = 13,289`.
+STL stands for Seasonal and Trend decomposition using Loess, a kind of local regression. Unlike a moving average, it estimates every component right to the ends of the series.
 
-### Exercise 6
+### Exercise 7
 
-STL's two odd-numbered Loess spans—the trend window (`21` months by default for monthly data) and the seasonal window (`11` years by default, or `"periodic"` to hold seasonality fixed)—govern how rapidly each component can bend. Replace the code in that chunk so that it fits both `stl_default` (automated defaults) and `stl_flex` (7-month trend window, `"periodic"` seasonal window, and `robust = TRUE`) on US `"Retail Trade"` employment (`1990` onward), extracts components as a tibble, and summarizes `sd_data`, `sd_trend`, `sd_season`, `sd_rem`, `min_rem`, and `max_rem` by `.model`. Render.
+Replace the code in that chunk so that it compares the default STL with a robust STL that has a 7-month trend window and a fixed seasonal pattern. Report the spread of each component and the range of the remainder for each. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: classical-and-stl-decomposition-6
+#| label: classical-and-stl-decomposition-7
 #| echo: false
 learnr2::question(
-  "STL's two odd-numbered Loess spans—the trend window (21 months by default for monthly data) and the seasonal window (11 years by default, or \"periodic\" to hold seasonality fixed)—govern how rapidly each component can bend. Replace the code in that chunk so that it fits both stl_default (automated defaults) and stl_flex (7-month trend window, \"periodic\" seasonal window, and robust = TRUE) on US \"Retail Trade\" employment (1990 onward), extracts components as a tibble, and summarizes sd_data, sd_trend, sd_season, sd_rem, min_rem, and max_rem by .model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it compares the default STL with a robust STL that has a 7-month trend window and a fixed seasonal pattern. Report the spread of each component and the range of the remainder for each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -768,7 +818,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: classical-and-stl-decomposition-6-answer
+#| label: classical-and-stl-decomposition-7-answer
 #| echo: true
 us_employment |>
   filter(year(Month) >= 1990, Title == "Retail Trade") |>
@@ -791,19 +841,19 @@ us_employment |>
 
 ###
 
-Shortening the trend window from `21` to `7` months lets `trend` bend quickly enough to absorb more cyclical movement (`sd_trend` rises from `886` to `892` thousand while `sd_season` stays at `240` thousand), trimming remainder standard deviation from `30.7` to `27.5` thousand.
+The trend window, 21 months by default here, sets how fast the trend can bend, and the seasonal window sets how fast the seasonal pattern can change. A 7-month window cuts the remainder's standard deviation from 30.7 to 27.5 thousand.
 
-### Exercise 7
+### Exercise 8
 
-Update that chunk to filter the `stl_default` and `stl_flex` component table on US `"Retail Trade"` employment to `2008`–`2009` and display the 2 months with the smallest (most negative) `remainder` inside each `.model` showing `.model`, `Month`, `Employed`, `trend`, `season_year`, and `remainder`. Render.
+Change that chunk so that it shows, for each model, the 2 months in 2008 and 2009 with the most negative remainder. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: classical-and-stl-decomposition-7
+#| label: classical-and-stl-decomposition-8
 #| echo: false
 learnr2::question(
-  "Update that chunk to filter the stl_default and stl_flex component table on US \"Retail Trade\" employment to 2008-2009 and display the 2 months with the smallest (most negative) remainder inside each .model showing .model, Month, Employed, trend, season_year, and remainder. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change that chunk so that it shows, for each model, the 2 months in 2008 and 2009 with the most negative remainder. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -812,7 +862,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: classical-and-stl-decomposition-7-answer
+#| label: classical-and-stl-decomposition-8-answer
 #| echo: true
 us_employment |>
   filter(year(Month) >= 1990, Title == "Retail Trade") |>
@@ -830,19 +880,19 @@ us_employment |>
 
 ###
 
-During the 2008–2009 financial crisis, `stl_default`'s 21-month window over-smoothed the abrupt plunge and leaked `-98.3` thousand (`2009 Dec`) and `-95.8` thousand (`2009 Nov`) into `remainder`, whereas `stl_flex` reduced those deficits (`-83.6` and `-36.0` thousand). Official statistical bureaus also deploy X-11 and ARIMA-based SEATS (via X-13ARIMA-SEATS) on monthly and quarterly releases to handle trading-day calendars and sudden level shifts automatically, though STL handles arbitrary seasonal frequencies such as daily or hourly data.
+The default 21-month window smooths over the 2009 plunge and leaves -98.3 thousand jobs in the December remainder. The 7-month window cuts that to -83.6 thousand.
 
-### Exercise 8
+### Exercise 9
 
-When industry technology or regulation evolves over decades, a finite seasonal window lets $S_t$ adapt smoothly over time. Replace the code in that chunk so that it fits a robust STL decomposition with a 21-month trend window and a 13-year seasonal window on `Volume` in `canadian_gas` (`1960 Jan`–`2005 Feb`), converts components to a tibble grouped by decade (`"1960s"` through `"2000s"`), and summarizes each decade's peak-to-trough seasonal range `seas_range = max(season_year) - min(season_year)`. Render.
+Replace the code in that chunk so that it fits a robust STL with a 21-month trend window and a 13-year seasonal window to `Volume` in `canadian_gas`, and reports the range of the seasonal component in each decade. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: classical-and-stl-decomposition-8
+#| label: classical-and-stl-decomposition-9
 #| echo: false
 learnr2::question(
-  "When industry technology or regulation evolves over decades, a finite seasonal window lets S_t adapt smoothly over time. Replace the code in that chunk so that it fits a robust STL decomposition with a 21-month trend window and a 13-year seasonal window on Volume in canadian_gas (1960 Jan-2005 Feb), converts components to a tibble grouped by decade (\"1960s\" through \"2000s\"), and summarizes each decade's peak-to-trough seasonal range seas_range = max(season_year) - min(season_year). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it fits a robust STL with a 21-month trend window and a 13-year seasonal window to Volume in canadian_gas, and reports the range of the seasonal component in each decade. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -851,7 +901,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: classical-and-stl-decomposition-8-answer
+#| label: classical-and-stl-decomposition-9-answer
 #| echo: true
 canadian_gas |>
   model(stl = STL(Volume ~ trend(window = 21) + season(window = 13), robust = TRUE)) |>
@@ -863,19 +913,19 @@ canadian_gas |>
 
 ###
 
-Canadian gas's winter-to-summer seasonal amplitude more than doubled from `1.51` billion cubic meters in the 1960s to `3.41` billion in the 1980s before narrowing to `2.02` billion in the 2000s—non-monotonic reshaping that no Box-Cox power transformation or fixed-index classical model can capture.
+A finite seasonal window lets the seasonal pattern change over time. The seasonal range more than doubled, from 1.51 billion cubic meters in the 1960s to 3.41 in the 1980s, then fell to 2.02 in the 2000s.
 
-### Exercise 9
+### Exercise 10
 
-Replace the code in that chunk with a four-panel STL component plot of the flexible robust decomposition (`trend` window `7`, `"periodic"` seasonality, `robust = TRUE`) of US `"Retail Trade"` employment (`1990`–`2019`). Render.
+Replace the code in that chunk with a plot of the components of the robust STL with the 7-month trend window for `"Retail Trade"`. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: classical-and-stl-decomposition-9
+#| label: classical-and-stl-decomposition-10
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with a four-panel STL component plot of the flexible robust decomposition (trend window 7, \"periodic\" seasonality, robust = TRUE) of US \"Retail Trade\" employment (1990-2019). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a plot of the components of the robust STL with the 7-month trend window for \"Retail Trade\". Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -886,7 +936,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: classical-and-stl-decomposition-9-answer
+#| label: classical-and-stl-decomposition-10-answer
 #| echo: true
 #| fig-alt: "Four-panel stacked STL decomposition chart of monthly US Retail Trade employment from 1990 to 2019 showing Employed (top), trend, season_year, and remainder (bottom) with grey reference bars on the left of each panel. Employment rises from roughly 13,000 thousand in 1990 to nearly 16,000 thousand by 2019 with a steep 2008-2010 recession trough, while the tall grey bar on the remainder panel shows that irregular fluctuations (-100 to +110 thousand) span a small fraction of the overall data scale."
 us_employment |>
@@ -900,45 +950,11 @@ us_employment |>
 
 ###
 
-The grey scale bars along the left edge represent identical vertical lengths across panels: because the `remainder` panel's grey bar is far taller than the `Employed` and `trend` bars, irregular monthly noise (`-99` to `+110` thousand) accounts for only a tiny share of total employment movement (`12,600` to `16,500` thousand).
-
-### Exercise 10
-
-Replace the code in that chunk with a seasonal plot across months (`Jan`–`Dec`) of the `season_year` component from the 13-year-window robust STL decomposition of `canadian_gas` (`1960`–`2005`) so you can see how the monthly profile morphed over four decades. Render.
-
-Take a screenshot of the plot in your rendered page and paste it below.
-
-```{r}
-#| label: classical-and-stl-decomposition-10
-#| echo: false
-learnr2::question(
-  "Replace the code in that chunk with a seasonal plot across months (Jan-Dec) of the season_year component from the 13-year-window robust STL decomposition of canadian_gas (1960-2005) so you can see how the monthly profile morphed over four decades. Render. Take a screenshot of the plot in your rendered page and paste it below.",
-  type = "reflection",
-  allow_image = TRUE,
-  allow_text = FALSE,
-  show_text = FALSE
-)
-```
-
-###
-
-```{r}
-#| label: classical-and-stl-decomposition-10-answer
-#| echo: true
-#| fig-alt: "Seasonal line chart across January through December of the STL season_year component for monthly Canadian gas production from 1960 to 2005, colored by year. Early 1960s curves show mild swings (+0.65 billion cubic meters in January to -0.53 in July), mid-1980s curves deepen to +1.95 in January and -1.19 in July, and early-2000s curves flatten across May through September near zero."
-canadian_gas |>
-  model(stl = STL(Volume ~ trend(window = 21) + season(window = 13), robust = TRUE)) |>
-  components() |>
-  gg_season(season_year)
-```
-
-###
-
-Plotting `season_year` by month shows both amplitude and shape shifting: 1980s winters peaked near `+1.95` billion cubic meters above trend with deep `-1.19` July troughs, whereas by 2004 summer demand for gas-fired power flattened the May–August dip near `-0.07`.
+The gray bars on the left all stand for the same distance. The remainder's bar is the tallest, so its swings of -99 to +110 thousand jobs are small next to the changes in employment.
 
 ### Exercise 11
 
-Return to the flexible robust STL decomposition of US `"Retail Trade"` employment (`1990 Jan`–`2019 Sep`) and build a polished publication-quality plot overlaying three trajectories on one shared y-axis: `Observed` (`Employed` in light grey), `Seasonally Adjusted` (`season_adjust` in `#0072B2` blue), and `STL Trend-Cycle` (`trend` in `#D55E00` vermilion). Format y-axis employment counts with commas, apply a minimal theme, and add an informative title, a subtitle explaining why trend-cycle beats seasonally adjusted data for spotting turning points like the 2008–2010 recession, clear axis and legend labels, and a source caption naming `fpp3::us_employment`. Render.
+Replace the code in that chunk with a seasonal plot, January to December, of the seasonal component from the `canadian_gas` STL, with one line per year. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -946,7 +962,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: classical-and-stl-decomposition-11
 #| echo: false
 learnr2::question(
-  "Return to the flexible robust STL decomposition of US \"Retail Trade\" employment (1990 Jan-2019 Sep) and build a polished publication-quality plot overlaying three trajectories on one shared y-axis: Observed (Employed in light grey), Seasonally Adjusted (season_adjust in #0072B2 blue), and STL Trend-Cycle (trend in #D55E00 vermilion). Format y-axis employment counts with commas, apply a minimal theme, and add an informative title, a subtitle explaining why trend-cycle beats seasonally adjusted data for spotting turning points like the 2008-2010 recession, clear axis and legend labels, and a source caption naming fpp3::us_employment. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a seasonal plot, January to December, of the seasonal component from the canadian_gas STL, with one line per year. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -958,6 +974,40 @@ learnr2::question(
 
 ```{r}
 #| label: classical-and-stl-decomposition-11-answer
+#| echo: true
+#| fig-alt: "Seasonal line chart across January through December of the STL season_year component for monthly Canadian gas production from 1960 to 2005, colored by year. Early 1960s curves show mild swings (+0.65 billion cubic meters in January to -0.53 in July), mid-1980s curves deepen to +1.95 in January and -1.19 in July, and early-2000s curves flatten across May through September near zero."
+canadian_gas |>
+  model(stl = STL(Volume ~ trend(window = 21) + season(window = 13), robust = TRUE)) |>
+  components() |>
+  gg_season(season_year)
+```
+
+###
+
+In the 1980s January ran about 1.95 billion cubic meters above trend and July about 1.19 below. By 2004 the summer dip had almost vanished, at about -0.07.
+
+### Exercise 12
+
+Replace the code in that chunk with one plot of `"Retail Trade"` showing the observed series, the seasonally adjusted series, and the STL trend-cycle in distinct colors. Add a title, a subtitle that states the main finding, axis and legend labels, a caption, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: classical-and-stl-decomposition-12
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with one plot of \"Retail Trade\" showing the observed series, the seasonally adjusted series, and the STL trend-cycle in distinct colors. Add a title, a subtitle that states the main finding, axis and legend labels, a caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: classical-and-stl-decomposition-12-answer
 #| echo: true
 #| fig-alt: "Polished time-series line chart of monthly US Retail Trade employment from 1990 to 2019 (in thousands of jobs) overlaying Observed data in light grey, Seasonally Adjusted employment in blue, and the flexible robust STL Trend-Cycle in vermilion. Observed data spikes sharply each November and December by nearly 600 thousand jobs, while the blue seasonally adjusted curve removes holiday swings yet retains jagged monthly noise around the smooth vermilion trend-cycle, including the loss of over 1,100 thousand jobs during the 2008-2010 recession."
 us_employment |>
@@ -994,9 +1044,34 @@ us_employment |>
 
 ###
 
-Because seasonally adjusted figures ($y_t - \hat{S}_t = \hat{T}_t + \hat{R}_t$) retain the irregular remainder $\hat{R}_t$, single-month wiggles in headline employment releases can be noisy false alarms, whereas the smooth STL trend-cycle $\hat{T}_t$ pinpoints genuine macroeconomic turning points.
+Seasonally adjusted data still contain the remainder, so one month's wiggle can be a false alarm. The trend-cycle is a better guide to real turning points, such as the 2008 recession.
 
-### Exercise 12
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: classical-and-stl-decomposition-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows monthly US retail employment from 1990 to 2019 as the observed series, the seasonally adjusted series, and the STL trend-cycle. The observed line jumps every holiday season, the adjusted line removes those jumps, and the smooth trend-cycle shows the drop in the 2008 to 2010 recession.
+
+###
+
+Official agencies seasonally adjust their monthly and quarterly data with X-13ARIMA-SEATS, which combines the X-11 and SEATS methods. STL works for any seasonal period, including daily or hourly data.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -1007,7 +1082,7 @@ Compare classical and STL decompositions on retail and gas series
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: classical-and-stl-decomposition-12
+#| label: classical-and-stl-decomposition-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Compare classical and STL decompositions on retail and gas series In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -1026,13 +1101,13 @@ f72d0a8 (HEAD -> main, origin/main) Compare classical and STL decompositions on 
 
 ###
 
-Component features extracted by STL—such as seasonal strength, trend strength, and remainder variance—also power automated summary statistics across thousands of time series in Chapter 4.
+`canadian_gas` holds Canada's gas output for each month from January 1960 to February 2005, measured in billions of cubic meters.
 
 ## Summary
 
-This tutorial covered [Chapter 3: Time Series Decomposition](https://otexts.com/fpp3/decomposition.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You have learned how to adjust historical series for population growth, price inflation, and changing variance, smooth noisy trajectories with symmetric and centered moving averages, and separate trend-cycle, seasonal, and remainder components with classical and STL decompositions.
+This tutorial covered [Chapter 3: Time Series Decomposition](https://otexts.com/fpp3/decomposition.html) from [*Forecasting: Principles and Practice*](https://otexts.com/fpp3/) (3rd edition) by Rob J Hyndman and George Athanasopoulos. You adjusted series for population, inflation, and changing variance, smoothed them with moving averages, and split them into trend-cycle, seasonal, and remainder parts with classical and STL decompositions.
 
-For reference guides on decomposition tools and seasonal graphics in R, consult the [feasts package documentation](https://feasts.tidyverts.org/). To learn how government statistical agencies implement X-11 and ARIMA-based SEATS adjustments for official economic indicators, explore the [US Census Bureau X-13ARIMA-SEATS seasonal adjustment program](https://www.census.gov/data/software/x13as.html).
+For more, see the [**feasts** documentation](https://feasts.tidyverts.org/) and the US Census Bureau's [X-13ARIMA-SEATS seasonal adjustment program](https://www.census.gov/data/software/x13as.html).
 
 ### Exercise 1
 
@@ -1056,7 +1131,7 @@ Your answer should look like `https://github.com/your-github-username/decomposit
 
 ###
 
-Your repository now documents CPI-deflated Australian retail trends, Guerrero Box-Cox variance stabilization, centered `2x4-MA` and `2x12-MA` smoothers, and robust STL decompositions on US employment and Canadian gas production.
+Adjust for known effects such as population and inflation before decomposing. Then pick additive or multiplicative by whether the seasonal swings grow with the level.
 
 ### Exercise 2
 
@@ -1084,7 +1159,7 @@ Your answer should look like `https://your-github-username.github.io/decompositi
 
 ###
 
-Adjusting known distortions first and tuning STL's trend and seasonal Loess windows produces clean component decompositions that clarify turning points and strengthen downstream forecasts.
+STL's two windows are its main settings. Smaller windows let the trend and the seasonal pattern change faster.
 
 ## Your Answers
 
