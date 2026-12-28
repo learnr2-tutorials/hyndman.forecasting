@@ -472,7 +472,7 @@ scaled_logit <- new_transformation(
     log((x - lower) / (upper - x))
   },
   inverse = function(x, lower = 0, upper = 1) {
-    (upper - lower) * exp(x) / (1 + exp(x)) + lower
+    (upper - lower) * plogis(x) + lower
   }
 )
 
@@ -522,7 +522,7 @@ egg_prices <- prices |>
 
 scaled_logit <- new_transformation(
   transformation = function(x, lower = 0, upper = 1) log((x - lower) / (upper - x)),
-  inverse = function(x, lower = 0, upper = 1) (upper - lower) * exp(x) / (1 + exp(x)) + lower
+  inverse = function(x, lower = 0, upper = 1) (upper - lower) * plogis(x) + lower
 )
 
 egg_prices |>
@@ -575,7 +575,7 @@ egg_prices <- prices |>
 
 scaled_logit <- new_transformation(
   transformation = function(x, lower = 0, upper = 1) log((x - lower) / (upper - x)),
-  inverse = function(x, lower = 0, upper = 1) (upper - lower) * exp(x) / (1 + exp(x)) + lower
+  inverse = function(x, lower = 0, upper = 1) (upper - lower) * plogis(x) + lower
 )
 
 model_levels <- c(
