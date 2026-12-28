@@ -1451,34 +1451,6 @@ The graphic shows nine panels of quarterly trips for NSW and VIC crossed with ho
 
 Reconciliation lets each series keep its own model while the final forecasts still add up at every level.
 
-### Exercise 14
-
-Commit and push your completed reconciliation analysis with an informative message:
-
-```default
-Compare single-level and MinT forecast reconciliation on tourism data
-```
-
-In the bash Terminal, run `git log --oneline -3`. CP/CR.
-
-```{r}
-#| label: single-level-methods-and-optimal-reconciliation-14
-#| echo: false
-learnr2::question(
-  "Commit and push your completed reconciliation analysis with an informative message: Compare single-level and MinT forecast reconciliation on tourism data In the bash Terminal, run git log --oneline -3. CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{.output}
-c83e4d1 Compare single-level and MinT forecast reconciliation on tourism data
-a4c91e2 Explore hierarchical, grouped, and mixed tourism and PBS series
-7f20b18 Initial commit with analysis.qmd and .gitignore
-```
-
 ###
 
 MinT uses the forecasts from every level, while bottom-up and top-down each use only one level and throw the rest away.

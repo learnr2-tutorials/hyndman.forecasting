@@ -1071,34 +1071,6 @@ The graphic shows monthly US retail employment from 1990 to 2019 as the observed
 
 Official agencies seasonally adjust their monthly and quarterly data with X-13ARIMA-SEATS, which combines the X-11 and SEATS methods. STL works for any seasonal period, including daily or hourly data.
 
-### Exercise 14
-
-Commit `analysis.qmd` with the message below, and push.
-
-```default
-Compare classical and STL decompositions on retail and gas series
-```
-
-In the bash Terminal, run `git log --oneline -3`. CP/CR.
-
-```{r}
-#| label: classical-and-stl-decomposition-14
-#| echo: false
-learnr2::question(
-  "Commit analysis.qmd with the message below, and push. Compare classical and STL decompositions on retail and gas series In the bash Terminal, run git log --oneline -3. CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{.output}
-f72d0a8 (HEAD -> main, origin/main) Compare classical and STL decompositions on retail and gas series
-9c41b2e Adjust series for population, inflation, variance, and moving averages
-18c4d90 Initial commit
-```
-
 ###
 
 `canadian_gas` holds Canada's gas output for each month from January 1960 to February 2005, measured in billions of cubic meters.

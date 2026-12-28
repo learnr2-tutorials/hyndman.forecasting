@@ -1344,34 +1344,6 @@ The plot shows monthly takeaway food turnover in Australia from 2009 to 2018, wi
 
 The Winkler score adds the width of an interval to a penalty for each value that falls outside it. A lower score means intervals that are both narrow and right.
 
-### Exercise 13
-
-Commit and push `analysis.qmd` to GitHub with a clear message such as:
-
-```default
-Add forecast combinations, aggregate intervals, and outlier repair
-```
-
-In the bash Terminal, run `git log --oneline -3`. CP/CR.
-
-```{r}
-#| label: forecast-combinations-aggregates-and-messy-data-13
-#| echo: false
-learnr2::question(
-  "Commit and push analysis.qmd to GitHub with a clear message such as: Add forecast combinations, aggregate intervals, and outlier repair In the bash Terminal, run git log --oneline -3. CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{.output}
-f92b6c4 Add forecast combinations, aggregate intervals, and outlier repair
-a4c91e2 Complete weekly, count, and bounded forecast analysis
-7b12d08 Load tidyverse, fpp3, and scales in analysis.qmd
-```
-
 ###
 
 Remove an outlier only after you check that it is a recording error. A real event that can happen again, such as a holiday, belongs in the model as a predictor instead.

@@ -1142,34 +1142,6 @@ The graphic shows monthly US leisure and hospitality employment from 2010 to 201
 
 The [12] at the end of a seasonal model's name is its seasonal period, 12 months. For quarterly data such as `Cement`, the period is 4.
 
-### Exercise 13
-
-Commit `analysis.qmd` with the message below, and push.
-
-```default
-Compare seasonal ARIMA and ETS forecast performance
-```
-
-In the bash Terminal, run `git log --oneline -3`. CP/CR.
-
-```{r}
-#| label: seasonal-arima-and-comparing-model-classes-13
-#| echo: false
-learnr2::question(
-  "Commit analysis.qmd with the message below, and push. Compare seasonal ARIMA and ETS forecast performance In the bash Terminal, run git log --oneline -3. CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{.output}
-9b31d4e (HEAD -> main, origin/main) Compare seasonal ARIMA and ETS forecast performance
-a4c8e19 Model stationarity and non-seasonal ARIMA forecasts
-2f91b03 Initial commit
-```
-
 ###
 
 `us_employment` comes from the US Bureau of Labor Statistics. Its `Employed` column counts jobs in thousands, which we divided by 1,000 to get millions.

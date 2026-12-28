@@ -1265,34 +1265,6 @@ The plot shows actual yearly domestic trips from 1998 to 2013 and three forecast
 
 The subtitle states the cost of adjusting: the RMSE rose from 5,055 thousand to 12,502 thousand. Plotting old forecasts against what really happened is a simple way to audit past judgment.
 
-### Exercise 13
-
-Commit and push all your work with an informative commit message:
-
-```default
-Evaluate judgmental forecast adjustments on Australian tourism
-```
-
-In the bash Terminal, run `git log --oneline -3`. CP/CR.
-
-```{r}
-#| label: judgmental-adjustments-to-statistical-forecasts-13
-#| echo: false
-learnr2::question(
-  "Commit and push all your work with an informative commit message: Evaluate judgmental forecast adjustments on Australian tourism In the bash Terminal, run git log --oneline -3. CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{.output}
-f19c83b Evaluate judgmental forecast adjustments on Australian tourism
-a4c91e2 Structured judgment and PBS new-listing workflows
-7b30d18 Initial setup and gitignore
-```
-
 ###
 
 Statistical models capture the patterns in past data well. Judgment adds value mainly when it brings in information about events that the data do not contain.

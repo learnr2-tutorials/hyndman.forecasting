@@ -1104,34 +1104,6 @@ The plot shows Alphabet's daily changes in closing price during 2018, with their
 
 Daily price changes that are white noise cannot be forecast from their own past. The best forecast of tomorrow's price is then today's price.
 
-### Exercise 14
-
-Stage and commit your completed work with a message like:
-
-```default
-Add lag plots, correlograms, and white-noise diagnostics
-```
-
-Push. In the bash Terminal, run `git log --oneline -3`. CP/CR.
-
-```{r}
-#| label: scatterplots-lag-plots-autocorrelation-and-white-noise-14
-#| echo: false
-learnr2::question(
-  "Stage and commit your completed work with a message like: Add lag plots, correlograms, and white-noise diagnostics Push. In the bash Terminal, run git log --oneline -3. CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{.output}
-c81f5b3 Add lag plots, correlograms, and white-noise diagnostics
-a4c91e2 Explore tsibble keys and seasonal graphics in analysis.qmd
-7b103d8 Initial setup with analysis.qmd and .gitignore
-```
-
 ###
 
 Each graphic answers a different question. A time plot shows trend, a seasonal plot shows the yearly pattern, and a correlogram shows how a series depends on its past.

@@ -1232,34 +1232,6 @@ The graphic shows Google's closing prices from October 2015 to January 2016, wit
 
 A forecast should be judged on its point accuracy, such as RMSE, and also on its whole distribution, such as the CRPS.
 
-### Exercise 13
-
-Commit and push your completed accuracy and cross-validation work with a descriptive commit message:
-
-```default
-Complete point, distributional, and cross-validation accuracy analysis
-```
-
-In the bash Terminal, run `git log --oneline -3`. CP/CR.
-
-```{r}
-#| label: point-distributional-and-cross-validation-accuracy-13
-#| echo: false
-learnr2::question(
-  "Commit and push your completed accuracy and cross-validation work with a descriptive commit message: Complete point, distributional, and cross-validation accuracy analysis In the bash Terminal, run git log --oneline -3. CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{.output}
-9f12b64 Complete point, distributional, and cross-validation accuracy analysis
-a4c8e21 Complete benchmark models, residual diagnostics, and interval exercises
-7b31d09 Load fpp3 and scales in analysis.qmd
-```
-
 ###
 
 RMSE and MAE are in the units of the data, so they cannot compare series in different units. Scaled measures such as MASE can.

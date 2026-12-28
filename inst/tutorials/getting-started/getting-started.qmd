@@ -1127,34 +1127,6 @@ The graphic shows quarterly Australian beer production from 2000 to 2010 and a t
 
 The line in the forecast period is the point forecast, and the shaded bands are prediction intervals from the same forecast distribution.
 
-### Exercise 13
-
-Commit `analysis.qmd` with the message below, and push.
-
-```default
-Model beer seasonality and visitor forecast intervals
-```
-
-In the bash Terminal, run `git log --oneline -3`. CP/CR.
-
-```{r}
-#| label: statistical-forecasting-and-prediction-intervals-13
-#| echo: false
-learnr2::question(
-  "Commit analysis.qmd with the message below, and push. Model beer seasonality and visitor forecast intervals In the bash Terminal, run git log --oneline -3. CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{.output}
-f48d3a1 (HEAD -> main, origin/main) Model beer seasonality and visitor forecast intervals
-9c41e2b Analyze predictability drivers and consulting case studies
-3a19e07 Initial commit
-```
-
 ###
 
 A point forecast gives the center of the forecast distribution, and prediction intervals show how much uncertainty surrounds it at each horizon.

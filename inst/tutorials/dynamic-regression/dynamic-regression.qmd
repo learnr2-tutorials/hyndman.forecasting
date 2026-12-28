@@ -1203,34 +1203,6 @@ The graphic shows monthly insurance quotes from January 2002 to April 2005, swin
 
 Lagged predictors suit any effect that takes time to show, such as advertising, a policy change, or a price change.
 
-### Exercise 13
-
-Commit `analysis.qmd` with the message below, and push.
-
-```default
-Complete trend, Fourier harmonic, and lagged-predictor forecasts
-```
-
-In the bash Terminal, run `git log --oneline -3`. CP/CR.
-
-```{r}
-#| label: trends-harmonic-terms-and-lagged-predictors-13
-#| echo: false
-learnr2::question(
-  "Commit analysis.qmd with the message below, and push. Complete trend, Fourier harmonic, and lagged-predictor forecasts In the bash Terminal, run git log --oneline -3. CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{.output}
-f83b219 Complete trend, Fourier harmonic, and lagged-predictor forecasts
-a4c91e2 Add dynamic regression diagnostics and Victoria electricity forecasts
-7b10d3f Load fpp3, broom, and scales in setup chunk
-```
-
 ###
 
 `insurance` holds 40 months of US data on insurance quotations and television advertising spending.

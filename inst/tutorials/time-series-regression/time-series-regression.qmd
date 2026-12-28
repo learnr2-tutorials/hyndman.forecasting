@@ -1127,34 +1127,6 @@ The plot shows the winning times of the Boston Marathon men's open race from 192
 
 A *knot* is a point where the slope of a piecewise trend may change. Forecasts from a piecewise trend depend most on the slope after the last knot.
 
-### Exercise 13
-
-Commit and push your completed `analysis.qmd` to GitHub with a descriptive commit message such as:
-
-```default
-Add calendar, scenario, and piecewise trend forecasts
-```
-
-In the bash Terminal, run `git log --oneline -3`. CP/CR.
-
-```{r}
-#| label: trend-seasonality-scenarios-and-nonlinear-knots-13
-#| echo: false
-learnr2::question(
-  "Commit and push your completed analysis.qmd to GitHub with a descriptive commit message such as: Add calendar, scenario, and piecewise trend forecasts. In the bash Terminal, run git log --oneline -3. CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{.output}
-f91b3e4 Add calendar, scenario, and piecewise trend forecasts
-a4c8e12 Complete US consumption regression and subset selection
-7b19d03 Initial commit with .gitignore and analysis.qmd
-```
-
 ###
 
 A regression forecast is only as good as the predictor values fed into it. Calendar terms are known exactly, while economic predictors must be forecast or set by scenario.

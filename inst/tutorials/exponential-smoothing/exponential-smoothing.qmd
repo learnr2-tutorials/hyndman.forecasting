@@ -1066,34 +1066,6 @@ The graphic shows quarterly holiday trips in Australia from 1998 to 2017 and a t
 
 The selected model has no trend, so the forecast repeats the same seasonal pattern at the same level each year.
 
-### Exercise 14
-
-Commit `analysis.qmd` with the message below, and push.
-
-```default
-Evaluate seasonal Holt-Winters and state space ETS models
-```
-
-In the bash Terminal, run `git log --oneline -3`. CP/CR.
-
-```{r}
-#| label: seasonal-and-state-space-models-14
-#| echo: false
-learnr2::question(
-  "Commit analysis.qmd with the message below, and push. Evaluate seasonal Holt-Winters and state space ETS models In the bash Terminal, run git log --oneline -3. CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{.output}
-c83d71a (HEAD -> main, origin/main) Evaluate seasonal Holt-Winters and state space ETS models
-9c41b2e Compare level, linear trend, and damped trend exponential smoothers
-18c4d90 Initial commit
-```
-
 ###
 
 The same smoothing method can come from two ETS models that differ only in whether their errors are additive or multiplicative. Both give the same point forecasts but different prediction intervals.

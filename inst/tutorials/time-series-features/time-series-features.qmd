@@ -1051,34 +1051,6 @@ The plot shows the first two principal component scores of 304 tourism series, c
 
 The axis titles show that the two components explain 29.6% and 19.8% of the variance. About half the information in the 33 features is missing from this view, so check any outlier against its raw data.
 
-### Exercise 13
-
-Commit your completed feature-space and outlier analysis to Git with a descriptive message:
-
-```default
-Add multi-feature PCA projection and outlier diagnostics
-```
-
-Push to GitHub. In the bash Terminal, run `git log --oneline -3`. CP/CR.
-
-```{r}
-#| label: multi-feature-spaces-and-outlier-detection-13
-#| echo: false
-learnr2::question(
-  "Commit your completed feature-space and outlier analysis to Git with a descriptive message: Add multi-feature PCA projection and outlier diagnostics Push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{.output}
-e83b410 Add multi-feature PCA projection and outlier diagnostics
-a4c91e2 Add summary, ACF, and STL feature analysis of Australian tourism
-7b12d08 Initial setup of analysis.qmd and .gitignore
-```
-
 ###
 
 An unusual series is not necessarily wrong. It may be a recording error or a real place that behaves differently, and only the raw data and some local knowledge can tell you which.
