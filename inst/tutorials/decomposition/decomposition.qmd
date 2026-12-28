@@ -99,7 +99,7 @@ library(scales)
 
 Loading **fpp3** attaches **[tsibble](https://tsibble.tidyverts.org/)**, **[tsibbledata](https://tsibbledata.tidyverts.org/)**, **[feasts](https://feasts.tidyverts.org/)**, and **[fable](https://fable.tidyverts.org/)**, giving immediate access to `global_economy`, `aus_retail`, `aus_production`, `us_employment`, and `canadian_gas`.
 
-## Adjustments, Transformations, and Moving Averages
+## Adjustments, transformations, and moving averages
 
 Adjusting for population growth, inflation, and swings that grow with the level makes a series simpler to decompose. Moving averages then estimate its trend-cycle.
 
