@@ -489,7 +489,7 @@ A seasonal subseries plot draws a small time plot for each quarter, with a blue 
 
 ### Exercise 10
 
-Make a seasonal plot of quarterly `"Holiday"` trips for six states: New South Wales, Victoria, Queensland, Western Australia, South Australia, and the Northern Territory. Draw one line per year, colored by year, with one panel per state, each with its own y-axis. Add a title, a subtitle on the north-south contrast, axis labels, and a source caption. Use a minimal theme. Render.
+Make a seasonal plot of quarterly `"Holiday"` trips for New South Wales, Victoria, Queensland, Western Australia, South Australia, and the Northern Territory, with one line per year and one panel per state, each with its own y-axis. Add a title, a subtitle on the north-south contrast, axis labels, a source caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -497,7 +497,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: tsibbles-time-plots-and-seasonal-graphics-10
 #| echo: false
 learnr2::question(
-  "Make a seasonal plot of quarterly \"Holiday\" trips for six states: New South Wales, Victoria, Queensland, Western Australia, South Australia, and the Northern Territory. Draw one line per year, colored by year, with one panel per state, each with its own y-axis. Add a title, a subtitle on the north-south contrast, axis labels, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Make a seasonal plot of quarterly \"Holiday\" trips for New South Wales, Victoria, Queensland, Western Australia, South Australia, and the Northern Territory, with one line per year and one panel per state, each with its own y-axis. Add a title, a subtitle on the north-south contrast, axis labels, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,

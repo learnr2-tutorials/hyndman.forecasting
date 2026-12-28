@@ -1054,7 +1054,7 @@ The colored paths start close together in 2012 and fan out to between 2.06 and 3
 
 ### Exercise 11
 
-Replace the code in that chunk with a plot of beer production from 2000 Q1 through 2010 Q2 and a two-year forecast from an exponential smoothing model with trend and seasonality, showing 80% and 95% prediction intervals. Add a title, axis labels, a subtitle that states the main finding, and a caption naming the source. Give it a minimal theme. Render.
+Replace the code in that chunk with a plot of beer production from 2000 Q1 through 2010 Q2 and a two-year forecast from an exponential smoothing model with trend and seasonality, showing 80% and 95% prediction intervals. Add a title, a subtitle with the main finding, axis labels, a source caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1062,7 +1062,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: statistical-forecasting-and-prediction-intervals-11
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with a plot of beer production from 2000 Q1 through 2010 Q2 and a two-year forecast from an exponential smoothing model with trend and seasonality, showing 80% and 95% prediction intervals. Add a title, axis labels, a subtitle that states the main finding, and a caption naming the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a plot of beer production from 2000 Q1 through 2010 Q2 and a two-year forecast from an exponential smoothing model with trend and seasonality, showing 80% and 95% prediction intervals. Add a title, a subtitle with the main finding, axis labels, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,

@@ -1346,7 +1346,7 @@ The MinT intervals are tighter than the base intervals, yet still follow the sea
 
 ### Exercise 12
 
-Replace the code in that chunk with a plot, one panel for each of the 9 series of `NSW` and `VIC` crossed with `Holiday` and `Visiting`, of actual trips from 2011 on and the base, bottom-up, and OLS forecasts. Mark the 2016 Q1 forecast origin with a dashed line. Add a title, axis labels, a subtitle, a caption naming the source, and a legend at the bottom. Give it a minimal theme. Render.
+Replace the code in that chunk with a plot, one panel for each of the 9 series of `NSW` and `VIC` crossed with `Holiday` and `Visiting`, of actual trips from 2011 on and the base, bottom-up, and OLS forecasts. Mark the 2016 Q1 forecast origin with a dashed line. Add a title, a subtitle, axis labels, a source caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1354,7 +1354,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: single-level-methods-and-optimal-reconciliation-12
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with a plot, one panel for each of the 9 series of NSW and VIC crossed with Holiday and Visiting, of actual trips from 2011 on and the base, bottom-up, and OLS forecasts. Mark the 2016 Q1 forecast origin with a dashed line. Add a title, axis labels, a subtitle, a caption naming the source, and a legend at the bottom. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a plot, one panel for each of the 9 series of NSW and VIC crossed with Holiday and Visiting, of actual trips from 2011 on and the base, bottom-up, and OLS forecasts. Mark the 2016 Q1 forecast origin with a dashed line. Add a title, a subtitle, axis labels, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
